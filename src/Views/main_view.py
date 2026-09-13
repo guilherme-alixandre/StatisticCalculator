@@ -31,8 +31,9 @@ class MainView(tk.Tk):
 
     def on_btn_calcular_click(self):
         if self.controller:
-            self.controller.ProcessarCalculos(self.entry_dados.get())
+            self.controller.processar_calculos(self.entry_dados.get())
 
 
     def exibir_resultado(self, texto: str):
         self.lbl_resultado.config(text=f"Resultado:\n{texto}")
+
