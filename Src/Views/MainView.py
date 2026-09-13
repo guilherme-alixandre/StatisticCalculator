@@ -5,7 +5,7 @@ class MainView(tk.Tk):
     def __init__(self):
         super().__init__()
         self.title("Calculadora Estatistica")
-        self.geometry("600x600")
+        self.geometry("600x450")
 
         self.controller = None
         self.criarInterface()
