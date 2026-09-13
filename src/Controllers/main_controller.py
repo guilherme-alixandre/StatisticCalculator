@@ -23,6 +23,5 @@ class MainController:
             self.view.exibir_resultado(saidaResultado)
 
         except ValueError:   
-            # permitame analisar isso aqui depois
             self.view.exibir_resultado("Erro: Digite numeros validos")
 
