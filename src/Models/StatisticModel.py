@@ -1,9 +1,9 @@
 from dataclasses import dataclass
-from typing import List, Optional
+
 
 @dataclass
 class StatisticModel:
-    DadosIniciais: List[float]
+    DadosIniciais: list[float]
     Media: float
     DesvioPadrao: float
-    id: Optional[int] = None
+    id: int | None = None
