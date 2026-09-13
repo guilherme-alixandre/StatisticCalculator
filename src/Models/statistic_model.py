@@ -3,7 +3,7 @@ from dataclasses import dataclass
 
 @dataclass
 class StatisticModel:
-    DadosIniciais: list[float]
-    Media: float
-    DesvioPadrao: float
+    dados_iniciais: list[float]
+    media: float
+    desvio_padrao: float
     id: int | None = None

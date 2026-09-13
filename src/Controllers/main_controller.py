@@ -1,6 +1,6 @@
 from dataclasses import dataclass
 
-import Services.statistic_service as service
+import statistic_service as service
 from Views.main_view import MainView
 
 
@@ -16,8 +16,8 @@ class MainController:
             resultado = service.calcular_estatisticas(numeros)
 
             saidaResultado = (
-                f"Média: {resultado.Media: .2f}\n"
-                f"Desvio Padrão: {resultado.DesvioPadrao: .2f}\n"
+                f"Média: {resultado.media: .2f}\n"
+                f"Desvio Padrão: {resultado.desvio_padrao: .2f}\n"
             )
 
             self.view.exibir_resultado(saidaResultado)

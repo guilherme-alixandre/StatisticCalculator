@@ -25,8 +25,8 @@ class MainView(tk.Tk):
         btn_calcular = ttk.Button(frame, text="Calcular", command=self.on_btn_calcular_click)
         btn_calcular.pack(pady=(0, 15))
 
-        self.lbl_resultado = ttk.Label(frame, text="Resultado: -", font=("Arial", 10, "bold"))
-        self.lbl_resultado.pack(anchor=tk.W)
+        self.resultado_label = ttk.Label(frame, text="Resultado: -", font=("Arial", 10, "bold"))
+        self.resultado_label.pack(anchor=tk.W)
 
 
     def on_btn_calcular_click(self):
@@ -35,5 +35,5 @@ class MainView(tk.Tk):
 
 
     def exibir_resultado(self, texto: str):
-        self.lbl_resultado.config(text=f"Resultado:\n{texto}")
+        self.resultado_label.config(text=f"Resultado:\n{texto}")
 
