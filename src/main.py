@@ -1,5 +1,4 @@
 from Controllers.main_controller import MainController
-from Entradas.leitor_entrada import ler_arquivo
 from Views.main_view import MainView
 
 
