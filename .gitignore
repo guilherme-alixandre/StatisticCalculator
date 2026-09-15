@@ -1,4 +1,4 @@
 .venv/
 __pycache__/
 *.pyc
-Entradas/arquivos_teste/
+src/Entradas/arquivos_teste/
