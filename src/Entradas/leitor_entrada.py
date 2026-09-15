@@ -3,9 +3,9 @@ from pathlib import Path
 import pandas as pd
 
 EXTENSOES = {
-    ".csv":  pd.read_csv,
-    ".xlsx": pd.read_excel,
-    ".json": pd.read_json,
+    ".csv":  lambda arq: pd.read_csv(arq),
+    ".xlsx": lambda arq: pd.read_excel(arq),
+    ".json": lambda arq: pd.read_json(arq),
     ".tsv":  lambda arq: pd.read_csv(arq, sep="\t"),
     ".txt":  lambda arq: pd.read_csv(arq, sep=None, engine="python")
 }

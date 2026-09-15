@@ -1,4 +1,6 @@
 .venv/
 __pycache__/
 *.pyc
-src/Entradas/arquivos_teste/
+.pytest_cache/
+src/.pytest_cache/
+src/tests/__pycache__/
