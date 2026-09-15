@@ -1,5 +1,5 @@
 from Controllers.main_controller import MainController
-from Entradas.entrada_csv import DadosArquivo
+from Entradas.leitor_entrada import ler_arquivo
 from Views.main_view import MainView
 
 
@@ -12,11 +12,12 @@ def main():
 
 
 if __name__ == "__main__":
-    # isso só mostra no terminal, apagar depois
-    # agora estamos chegando em algum lugar
-    arquivo = "Entradas/arquivo.csv"
-    resultado = Leitor(arquivo)
+    # o que eu pensei, apagar depois
+    arquivo = "Entradas/arquivos_teste/arquivo.csv"
     
+    resultado = ler_arquivo(arquivo)
+    print(resultado['titulos'])
+    print(resultado['valores'])
 
     
 
