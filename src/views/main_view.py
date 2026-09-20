@@ -15,8 +15,10 @@ class MainView(TkinterDnD.Tk):
 
         self.criar_interface()
 
+
     def set_controller(self, controller):
         self.controller = controller
+
 
     def criar_interface(self):
         # Container principal
@@ -72,6 +74,7 @@ class MainView(TkinterDnD.Tk):
         self.lbl_arquivo.pack(pady=10)
 
         # Registra o Drag & Drop tanto no container quanto no texto
+        # ignore o erro, esses dois métodos drop_target e dnd_bind  ele não vai achar mesmo, mas funciona
         self.frame_dnd.drop_target_register(DND_FILES)
         self.frame_dnd.dnd_bind("<<Drop>>", self.ao_soltar_arquivo)
 
@@ -107,11 +110,13 @@ class MainView(TkinterDnD.Tk):
 
     # --- MÉTODOS DE AÇÃO ---
 
+
     def ao_soltar_arquivo(self, event):
         """Método disparado quando o usuário solta um arquivo na janela"""
         # Trata caminhos que vêm envolvidos por chaves {} no Windows/Linux
         caminho = event.data.strip("{}")
         self.atualizar_arquivo_selecionado(caminho)
+
 
     def buscar_arquivo(self):
         tipos = [
@@ -127,6 +132,7 @@ class MainView(TkinterDnD.Tk):
         if caminho:
             self.atualizar_arquivo_selecionado(caminho)
 
+
     def atualizar_arquivo_selecionado(self, caminho: str):
         """Centraliza a atualização visual do nome do arquivo"""
         self.caminho_arquivo = caminho
@@ -135,6 +141,7 @@ class MainView(TkinterDnD.Tk):
             text=f"Arquivo selecionado:\n{nome_arquivo}",
             font=("Arial", 10, "bold"),
         )
+
 
     def processar_entrada_manual(self):
         if not self.controller:
@@ -147,7 +154,8 @@ class MainView(TkinterDnD.Tk):
             )
             return
 
-        self.controller.processar_calculos(texto_digitado)
+        self.controller.processar_entrada_manual(texto_digitado)
+
 
     def processar_entrada_arquivo(self):
         if not self.controller:
@@ -159,7 +167,8 @@ class MainView(TkinterDnD.Tk):
             )
             return
 
-        self.controller.processar_arquivo(self.caminho_arquivo)
+        self.controller.processar_entrada_arquivo(self.caminho_arquivo)
+
 
     def exibir_resultado(self, texto: str):
         self.resultado_label.config(text=f"Resultado:\n{texto}")

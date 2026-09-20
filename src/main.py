@@ -1,5 +1,5 @@
-from Controllers.main_controller import MainController
-from Views.main_view import MainView
+from controllers.main_controller import MainController
+from views.main_view import MainView
 
 
 def main():

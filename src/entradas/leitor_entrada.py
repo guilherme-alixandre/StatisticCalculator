@@ -14,7 +14,6 @@ def ler_arquivo(arquivo: str | Path) -> pd.DataFrame:
     arquivo_real = Path(arquivo)
 
     data_frame = define_data_frame(arquivo_real)
-    #data_frame = data_frame.fillna("")  (ver se usa isso ou faz coisa própria)
     
     return data_frame
 

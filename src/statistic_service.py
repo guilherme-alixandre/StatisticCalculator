@@ -1,6 +1,6 @@
 import math
 
-from Models.statistic_model import StatisticModel
+from models.statistic_model import StatisticModel
 
 
 def calcular_estatisticas(numeros: list[float]) -> StatisticModel:

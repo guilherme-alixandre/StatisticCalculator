@@ -1,4 +1,4 @@
-nome,idade,cidade
-Alice,25,São Paulo
-Bob,30,Rio de Janeiro
-Charlie,35,Curitiba
+nome,idade,cidade,peso
+Alice,25,São Paulo,56
+Bob,30,Rio de Janeiro,90
+Charlie,35,Curitiba,40
