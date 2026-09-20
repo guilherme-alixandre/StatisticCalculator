@@ -10,20 +10,15 @@ EXTENSOES = {
     ".txt":  lambda arq: pd.read_csv(arq, sep=None, engine="python")
 }
 
-def ler_arquivo(arquivo: str | Path):
+def ler_arquivo(arquivo: str | Path) -> pd.DataFrame:
     arquivo_real = Path(arquivo)
 
     data_frame = define_data_frame(arquivo_real)
-    data_frame = data_frame.fillna("")
+    #data_frame = data_frame.fillna("")  (ver se usa isso ou faz coisa própria)
+    
+    return data_frame
 
-    titulos = data_frame.columns.tolist()
-    valores = data_frame.values.T.tolist()
-    return {
-        "titulos": titulos,
-        "valores": valores
-    }
-
-
+    
 def define_data_frame(arquivo: Path) -> pd.DataFrame:
     extensao = arquivo.suffix.lower()
     
@@ -32,7 +27,6 @@ def define_data_frame(arquivo: Path) -> pd.DataFrame:
 
     funcao_leitora = EXTENSOES[extensao]
     return funcao_leitora(arquivo)
-    
 
 
 
