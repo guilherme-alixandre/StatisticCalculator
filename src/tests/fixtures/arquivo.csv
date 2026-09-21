@@ -1,5 +1,19 @@
-produto,quantidade,preco
-Caneta,10,2.5
-Caderno,5,18.0
-Borracha,20,1.5
-Mochila,2,120.0
+produto,categoria,quantidade,preco,desconto_pct
+Caneta,Escritorio,10,2.50,0
+Caderno,Escritorio,5,18.00,5
+Borracha,Escritorio,20,1.50,0
+Mochila,Acessorios,2,120.00,10
+Caderno,Escritorio,5,18.00,5
+Caneta,Escritorio,10,2.50,0
+Caneta,Escritorio,,2.50,0
+Lapiseira,Escritorio,15,,5
+,Escritorio,8,12.00,2
+Apontador,,12,3.00,
+Regua,Escritorio,9999,5.00,0
+Tesoura,Escritorio,15,85000.00,0
+Calculadora,Eletronicos,1,-150.00,0
+Estojo,Acessorios,-500,25.00,0
+Marcador,Escritorio,12,8.00,99
+ Caderno , Escritorio , 5 , 18.00 , 5
+Giz,Escritorio,0,0.50,0
+Pasta,Escritorio,10,15.00,0
