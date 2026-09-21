@@ -1,6 +1,6 @@
 import os
 import tkinter as tk
-from tkinter import filedialog, messagebox, ttk
+from tkinter import filedialog, messagebox, ttk, scrolledtext
 
 from tkinterdnd2 import DND_FILES, TkinterDnD
 
@@ -18,7 +18,6 @@ class MainView(TkinterDnD.Tk):
     def set_controller(self, controller):
         self.controller = controller
 
-
     def criar_interface(self):
         main_frame = ttk.Frame(self, padding="20")
         main_frame.pack(fill=tk.BOTH, expand=True)
@@ -29,7 +28,6 @@ class MainView(TkinterDnD.Tk):
         self._criar_aba_manual(notebook)
         self._criar_aba_arquivo(notebook)
         self._criar_area_resultado(main_frame)
-
 
     def _criar_aba_manual(self, notebook: ttk.Notebook):
         aba_manual = ttk.Frame(notebook, padding="15")
@@ -48,7 +46,6 @@ class MainView(TkinterDnD.Tk):
             command=self.processar_entrada_manual,
         ).pack(anchor=tk.W)
 
-
     def _criar_aba_arquivo(self, notebook: ttk.Notebook):
         aba_arquivo = ttk.Frame(notebook, padding="15")
         notebook.add(aba_arquivo, text="Entrada por Arquivo")
@@ -65,7 +62,6 @@ class MainView(TkinterDnD.Tk):
             text="Processar Arquivo",
             command=self.processar_entrada_arquivo,
         ).pack(anchor=tk.W)
-
 
     def _criar_area_drag_and_drop(self, aba_arquivo: ttk.Frame):
         self.frame_dnd = tk.LabelFrame(
@@ -85,8 +81,6 @@ class MainView(TkinterDnD.Tk):
         )
         self.lbl_arquivo.pack(pady=10)
 
-        # ignore o erro do editor, drop_target_register e dnd_bind
-        # vêm do tkinterdnd2 e não são reconhecidos por análise estática, mas funcionam.
         for widget in (self.frame_dnd, self.lbl_arquivo):
             widget.drop_target_register(DND_FILES)
             widget.dnd_bind("<<Drop>>", self.ao_soltar_arquivo)
@@ -97,29 +91,39 @@ class MainView(TkinterDnD.Tk):
             command=self.buscar_arquivo,
         ).pack(pady=5)
 
-
     def _criar_area_resultado(self, main_frame: ttk.Frame):
         frame_resultado = ttk.Frame(main_frame)
         frame_resultado.pack(fill=tk.BOTH, expand=True)
 
         ttk.Separator(frame_resultado, orient="horizontal").pack(
-            fill=tk.X, pady=(0, 15)
+            fill=tk.X, pady=(0, 10)
         )
 
-        self.resultado_label = ttk.Label(
-            frame_resultado, text="Resultado:\n-", font=("Arial", 10, "bold")
-        )
-        self.resultado_label.pack(anchor=tk.W)
+        ttk.Label(
+            frame_resultado, text="Resultado:", font=("Arial", 10, "bold")
+        ).pack(anchor=tk.W, pady=(0, 5))
 
+        # Substituído a Label por ScrolledText para permitir rolagem vertical
+        self.txt_resultado = scrolledtext.ScrolledText(
+            frame_resultado,
+            font=("Arial", 10),
+            wrap=tk.WORD,
+            height=10,
+            bd=1,
+            relief="solid"
+        )
+        self.txt_resultado.pack(fill=tk.BOTH, expand=True)
+        
+        # Insere texto inicial e bloqueia edição do usuário
+        self.txt_resultado.insert(tk.END, "Nenhum resultado processado ainda.")
+        self.txt_resultado.config(state="disabled")
 
     # --- MÉTODOS DE AÇÃO ---
 
     def ao_soltar_arquivo(self, event):
         """Método disparado quando o usuário solta um arquivo na janela"""
-        # Trata caminhos que vêm envolvidos por chaves {} no Windows/Linux
         caminho = event.data.strip("{}")
         self.atualizar_arquivo_selecionado(caminho)
-
 
     def buscar_arquivo(self):
         tipos = [
@@ -135,7 +139,6 @@ class MainView(TkinterDnD.Tk):
         if caminho:
             self.atualizar_arquivo_selecionado(caminho)
 
-
     def atualizar_arquivo_selecionado(self, caminho: str):
         """Centraliza a atualização visual do nome do arquivo"""
         self.caminho_arquivo = caminho
@@ -144,7 +147,6 @@ class MainView(TkinterDnD.Tk):
             text=f"Arquivo selecionado:\n{nome_arquivo}",
             font=("Arial", 10, "bold"),
         )
-
 
     def processar_entrada_manual(self):
         if not self.controller:
@@ -159,7 +161,6 @@ class MainView(TkinterDnD.Tk):
 
         self.controller.processar_entrada_manual(texto_digitado)
 
-
     def processar_entrada_arquivo(self):
         if not self.controller:
             return
@@ -172,7 +173,9 @@ class MainView(TkinterDnD.Tk):
 
         self.controller.processar_entrada_arquivo(self.caminho_arquivo)
 
-
     def exibir_resultado(self, texto: str):
-        self.resultado_label.config(text=f"Resultado:\n{texto}")
-
+        # Desbloqueia a caixa de texto, substitui o conteúdo e bloqueia novamente
+        self.txt_resultado.config(state="normal")
+        self.txt_resultado.delete("1.0", tk.END)
+        self.txt_resultado.insert(tk.END, texto)
+        self.txt_resultado.config(state="disabled")

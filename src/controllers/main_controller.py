@@ -67,20 +67,32 @@ class MainController:
 
             resultado = service.calcular_estatisticas(numeros)
 
-            linhas_resultado.append(
-                f"{coluna} -> Média: {resultado.media:.2f} | "
-                f"Desvio Padrão: {resultado.desvio_padrao:.2f}"
+            modas_str = ", ".join(f"{m:.2f}" for m in resultado.moda)
+
+            # Adicionadas as novas métricas do Ponto 7 aqui:
+            bloco_colunas = (
+                f" Coluna: {coluna}\n"
+                f"   • Média: {resultado.media:.2f}\n"
+                f"   • Mediana: {resultado.mediana:.2f}\n"
+                f"   • Moda: [{modas_str}]\n"
+                f"   • Variância: {resultado.variancia:.2f}\n"
+                f"   • Desvio Padrão: {resultado.desvio_padrao:.2f}\n"
+                f"   • Amplitude: {resultado.amplitude:.2f}\n"
+                f"   • IQR: {resultado.iqr:.2f}\n"
+                f"   • Coef. Variação: {resultado.coeficiente_variacao:.2f}%"
             )
 
+            linhas_resultado.append(bloco_colunas)
 
-        if len(linhas_resultado) == 1:
+        # Corrigido para 0: Se a lista estiver vazia, não achou dados numéricos válidos
+        if len(linhas_resultado) == 0:
             return "Nenhum dado numérico válido encontrado"
-
 
         linhas_resultado.append("\n==== RELATÓRIO DA LIMPEZA ====")
         linhas_resultado.append(f"* duplicados removidos: {relatorio.get('duplicados_removidos', 0)}")
         linhas_resultado.append(f"* nulos preenchidos: {relatorio.get('valores_faltantes_tratados', 0)}")
         linhas_resultado.append(f"* outliers arrumados: {relatorio.get('outliers_ajustados', 0)}")
 
-        return "\n".join(linhas_resultado)
+        # Mudei para "\n\n".join para dar um espaço (linha em branco) entre uma coluna e outra na tela
+        return "\n\n".join(linhas_resultado)
 
