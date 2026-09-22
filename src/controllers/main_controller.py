@@ -69,7 +69,6 @@ class MainController:
 
             modas_str = ", ".join(f"{m:.2f}" for m in resultado.moda)
 
-            # Adicionadas as novas métricas do Ponto 7 aqui:
             bloco_colunas = (
                 f" Coluna: {coluna}\n"
                 f"   • Média: {resultado.media:.2f}\n"
@@ -84,7 +83,6 @@ class MainController:
 
             linhas_resultado.append(bloco_colunas)
 
-        # Corrigido para 0: Se a lista estiver vazia, não achou dados numéricos válidos
         if len(linhas_resultado) == 0:
             return "Nenhum dado numérico válido encontrado"
 
@@ -93,6 +91,5 @@ class MainController:
         linhas_resultado.append(f"* nulos preenchidos: {relatorio.get('valores_faltantes_tratados', 0)}")
         linhas_resultado.append(f"* outliers arrumados: {relatorio.get('outliers_ajustados', 0)}")
 
-        # Mudei para "\n\n".join para dar um espaço (linha em branco) entre uma coluna e outra na tela
         return "\n\n".join(linhas_resultado)
 
