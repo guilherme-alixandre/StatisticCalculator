@@ -2,7 +2,7 @@ from dataclasses import dataclass
 
 import pandas as pd
 
-import statistic_service as service
+import services.statistic_service as service
 from entradas.leitor_entrada import ler_arquivo
 from limpeza.funcoes_limpeza import limpar_dados
 from views.main_view import MainView
