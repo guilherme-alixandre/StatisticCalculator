@@ -26,27 +26,10 @@ class MainView(TkinterDnD.Tk):
         main_frame.pack(fill=tk.BOTH, expand=True)
 
         # Sistema de Abas (Notebook)
-        notebook = ttk.Notebook(main_frame)
+        self.notebook = notebook = ttk.Notebook(main_frame)
         notebook.pack(fill=tk.X, pady=(0, 20))
 
-        # --- ABA 1: Entrada Manual ---
-        aba_manual = ttk.Frame(notebook, padding="15")
-        notebook.add(aba_manual, text="Entrada Manual")
-
-        ttk.Label(
-            aba_manual, text="Digite números separados por vírgula:"
-        ).pack(anchor=tk.W, pady=(0, 5))
-        self.entry_dados = ttk.Entry(aba_manual, width=50)
-        self.entry_dados.pack(fill=tk.X, pady=(0, 15))
-
-        btn_calc_manual = ttk.Button(
-            aba_manual,
-            text="Calcular Entrada",
-            command=self.processar_entrada_manual,
-        )
-        btn_calc_manual.pack(anchor=tk.W)
-
-        # --- ABA 2: Entrada por Arquivo (COM DRAG & DROP) ---
+        # --- ABA 1: Entrada por Arquivo (COM DRAG & DROP) ---
         aba_arquivo = ttk.Frame(notebook, padding="15")
         notebook.add(aba_arquivo, text="Entrada por Arquivo")
 
@@ -96,6 +79,22 @@ class MainView(TkinterDnD.Tk):
         )
         btn_calc_arquivo.pack(anchor=tk.W)
 
+        # --- ABA 2: Perguntas (empilhadas conforme o fluxo avança) ---
+        self.aba_perguntas = aba_manual = ttk.Frame(notebook, padding="15")
+        notebook.add(aba_manual, text="Perguntas")
+
+        self.frame_perguntas = ttk.Frame(aba_manual)
+        self.frame_perguntas.pack(fill=tk.BOTH, expand=True)
+
+        self.pilha_perguntas = []
+        self.colunas_ordinais = []
+
+        ttk.Label(
+            self.frame_perguntas,
+            text='Processe um arquivo na aba "Entrada por Arquivo" para começar.',
+            font=("Arial", 10, "italic"),
+        ).pack(anchor=tk.W)
+
         # --- ÁREA COMUM: Resultados ---
         frame_resultado = ttk.Frame(main_frame)
         frame_resultado.pack(fill=tk.BOTH, expand=True)
@@ -143,18 +142,101 @@ class MainView(TkinterDnD.Tk):
         )
 
 
-    def processar_entrada_manual(self):
-        if not self.controller:
-            return
+    def iniciar_perguntas(self):
+        """Mostra a aba de perguntas, limpa a pilha e dispara a primeira pergunta do fluxo."""
+        self.notebook.select(self.aba_perguntas)
 
-        texto_digitado = self.entry_dados.get()
-        if not texto_digitado.strip():
-            messagebox.showwarning(
-                "Aviso", "Por favor, digite os números antes de calcular."
-            )
-            return
+        for widget in self.frame_perguntas.winfo_children():
+            widget.destroy()
+        self.pilha_perguntas = []
 
-        self.controller.processar_entrada_manual(texto_digitado)
+        self._perguntar_colunas_ordinais()
+
+
+    def _empilhar_pergunta(self, frame_pergunta: ttk.Frame):
+        """Adiciona uma nova pergunta ao final da pilha exibida na aba."""
+        frame_pergunta.pack(fill=tk.X, pady=(0, 10), anchor=tk.N)
+        self.pilha_perguntas.append(frame_pergunta)
+
+
+    def _perguntar_colunas_ordinais(self):
+        """Primeira pergunta do fluxo: existe alguma coluna com dados Ordinais?"""
+        frame = ttk.Frame(self.frame_perguntas)
+
+        ttk.Label(
+            frame, text="Existe alguma coluna com dados Ordinais?"
+        ).pack(anchor=tk.W)
+
+        frame_botoes = ttk.Frame(frame)
+        frame_botoes.pack(anchor=tk.W, pady=(5, 0))
+
+        def responder(tem_ordinal: bool):
+            btn_sim.config(state=tk.DISABLED)
+            btn_nao.config(state=tk.DISABLED)
+
+            if tem_ordinal:
+                self._perguntar_nomes_colunas_ordinais()
+            else:
+                self.colunas_ordinais = []
+                if self.controller:
+                    self.controller.processar_dados_ordinais([])
+
+        btn_sim = ttk.Button(frame_botoes, text="Sim", command=lambda: responder(True))
+        btn_sim.pack(side=tk.LEFT, padx=(0, 5))
+
+        btn_nao = ttk.Button(frame_botoes, text="Não", command=lambda: responder(False))
+        btn_nao.pack(side=tk.LEFT)
+
+        self._empilhar_pergunta(frame)
+
+
+    def _perguntar_nomes_colunas_ordinais(self):
+        """Pergunta de acompanhamento: quais colunas são ordinais."""
+        frame = ttk.Frame(self.frame_perguntas)
+
+        ttk.Label(
+            frame,
+            text="Quais colunas são ordinais? Informe os nomes exatamente "
+                 "como aparecem (ex: Escolaridade, Satisfacao):",
+        ).pack(anchor=tk.W)
+
+        entry_colunas = ttk.Entry(frame, width=50)
+        entry_colunas.pack(fill=tk.X, pady=(5, 5))
+
+        def confirmar():
+            lista = self.extrair_nomes_colunas_ordinais(entry_colunas.get())
+            if not lista:
+                messagebox.showwarning(
+                    "Aviso", "Informe ao menos um nome de coluna."
+                )
+                return
+
+            entry_colunas.config(state=tk.DISABLED)
+            btn_confirmar.config(state=tk.DISABLED)
+            self.colunas_ordinais = lista
+
+            if self.controller:
+                self.controller.processar_dados_ordinais(lista)
+
+        btn_confirmar = ttk.Button(frame, text="Confirmar", command=confirmar)
+        btn_confirmar.pack(anchor=tk.W)
+
+        self._empilhar_pergunta(frame)
+
+
+    @staticmethod
+    def extrair_nomes_colunas_ordinais(texto: str) -> list[str]:
+        """Transforma 'Escolaridade, Satisfacao' em ['Escolaridade', 'Satisfacao']."""
+        if not texto or not isinstance(texto, str):
+            return []
+
+        nomes = []
+        for item in texto.split(","):
+            nome = item.strip().strip("'\"")
+            if nome:
+                nomes.append(nome)
+
+        return nomes
 
 
     def processar_entrada_arquivo(self):

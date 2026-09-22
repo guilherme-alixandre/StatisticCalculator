@@ -2,7 +2,9 @@ from dataclasses import dataclass
 
 import pandas as pd
 
-import statistic_service as service
+from enums.variables_enum import tipoVariavel
+from services import statistic_service as service
+from services.variable_type_service import variable_type
 from entradas.leitor_entrada import ler_arquivo
 from views.main_view import MainView
 
@@ -10,69 +12,53 @@ from views.main_view import MainView
 @dataclass
 class MainController:
     view: MainView
-
-    def processar_entrada_manual(self, entrada_bruta: str):
-        """Fluxo da aba 'Entrada Manual': recebe uma string de números separados por vírgula."""
-        try:
-            if not entrada_bruta or not isinstance(entrada_bruta, str):
-                raise ValueError("Entrada inválida")
-
-            numeros = [float(x.strip()) for x in entrada_bruta.split(",") if x.strip()]
-
-            if not numeros:
-                raise ValueError("Nenhum número fornecido")
-
-            resultado = service.calcular_estatisticas(numeros)
-
-            saidaResultado = (
-                f"Média: {resultado.media:.2f}\n"
-                f"Desvio Padrão: {resultado.desvio_padrao:.2f}\n"
-            )
-
-            self.view.exibir_resultado(saidaResultado)
-
-        except (ValueError, ZeroDivisionError, AttributeError, TypeError):
-            self.view.exibir_resultado("Erro: Digite numeros validos")
-
+    data_frame: pd.DataFrame | None = None
 
     def processar_entrada_arquivo(self, caminhoArquivo: str):
-        """Fluxo da aba 'Entrada por Arquivo': recebe o caminho de um arquivo e lê como tabela."""
+        """Fluxo da aba 'Entrada por Arquivo': lê o arquivo e inicia as perguntas sobre as colunas."""
         try:
             if not caminhoArquivo or not isinstance(caminhoArquivo, str):
                 raise ValueError("Caminho de arquivo inválido")
 
-            data_frame = ler_arquivo(caminhoArquivo)
+            self.data_frame = ler_arquivo(caminhoArquivo)
 
-            resultado_texto = self._calcular_estatisticas_do_dataframe(data_frame)
-
-            self.view.exibir_resultado(resultado_texto)
+            self.view.iniciar_perguntas()
 
         except (ValueError, FileNotFoundError, AttributeError, TypeError):
             self.view.exibir_resultado("Erro: Não foi possível ler o arquivo")
 
 
-    def _calcular_estatisticas_do_dataframe(self, data_frame: pd.DataFrame) -> str:
-        colunas_numericas = data_frame.select_dtypes(include="number").columns
+    def processar_dados_ordinais(self, colunas_ordinais: list[str]):
+        """Fluxo da aba 'Perguntas': recebe as colunas ordinais e processa o arquivo já carregado."""
+        if self.data_frame is None:
+            self.view.exibir_resultado(
+                "Erro: processe um arquivo antes de responder as perguntas"
+            )
+            return
 
-        if len(colunas_numericas) == 0:
-            return "Nenhuma coluna numérica encontrada no arquivo"
+        classificacao_colunas = variable_type(self.data_frame, colunas_ordinais)
 
+        self.view.exibir_resultado(self._montar_resultado(classificacao_colunas))
+
+
+    def _montar_resultado(self, classificacao_colunas: dict) -> str:
         linhas_resultado = []
 
-        for coluna in colunas_numericas:
-            numeros = data_frame[coluna].dropna().tolist()
+        for coluna, tipo in classificacao_colunas.items():
+            linha = f"{coluna} -> {tipo.value}"
 
-            if not numeros:
-                continue
+            if tipo in (tipoVariavel.DISCRETA, tipoVariavel.CONTINUA):
+                numeros = self.data_frame[coluna].dropna().tolist()
+                if numeros:
+                    resultado = service.calcular_estatisticas(numeros)
+                    linha += (
+                        f" | Média: {resultado.media:.2f} | "
+                        f"Desvio Padrão: {resultado.desvio_padrao:.2f}"
+                    )
 
-            resultado = service.calcular_estatisticas(numeros)
-
-            linhas_resultado.append(
-                f"{coluna} -> Média: {resultado.media:.2f} | "
-                f"Desvio Padrão: {resultado.desvio_padrao:.2f}"
-            )
+            linhas_resultado.append(linha)
 
         if not linhas_resultado:
-            return "Nenhum dado numérico válido encontrado"
+            return "Nenhuma coluna encontrada no arquivo"
 
         return "\n".join(linhas_resultado)
