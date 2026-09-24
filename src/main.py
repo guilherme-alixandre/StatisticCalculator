@@ -1,10 +1,10 @@
-from controllers.main_controller import MainController
-from views.main_view import MainView
+from interface.main_presenter import MainPresenter
+from interface.main_view import MainView
 
 
 def main():
     view = MainView()
-    controller = MainController(view)
+    controller = MainPresenter(view)
 
     view.set_controller(controller)
     view.mainloop()

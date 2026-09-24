@@ -1,10 +1,10 @@
 import math
 from collections import Counter
 
-from models.statistic_model import StatisticModel
+from services.statistic_model import ModeloEstatistico
 
 
-def calcular_estatisticas(numeros: list[float]) -> StatisticModel:
+def calcular_estatisticas(numeros: list[float]) -> ModeloEstatistico:
     if not numeros:
         raise ValueError("A lista não pode ser vazia.")
 
@@ -17,8 +17,7 @@ def calcular_estatisticas(numeros: list[float]) -> StatisticModel:
     iqr       = calcular_iqr(numeros)
     cv        = calcular_coeficiente_variacao(desvio, media)
 
-    # Retorna o modelo completo com todos os dados
-    return StatisticModel(
+    return ModeloEstatistico(
         numeros,
         media, 
         mediana,
@@ -86,5 +85,5 @@ def calcular_iqr(numeros: list[float]) -> float:
 def calcular_coeficiente_variacao(desvio: float, media: float) -> float:
     if media == 0:
         return 0.0
-    return (desvio / media) * 100  # Retornado em formato de porcentagem (%)
+    return (desvio / media) * 100  
 

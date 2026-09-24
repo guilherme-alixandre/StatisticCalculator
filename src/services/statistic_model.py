@@ -2,7 +2,7 @@ from dataclasses import dataclass
 
 
 @dataclass
-class StatisticModel:
+class ModeloEstatistico:
     dados_iniciais: list[float]
     media: float
     mediana: float
