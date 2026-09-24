@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-import services.statistic_service as service
+from interface.modelo_protocol import CalculadoraProtocol
 from interface.utils.funcoes_limpeza import limpar_dados
 from interface.utils.leitor_entrada import ler_arquivo
 from interface.variaveis.variable_type_service import variable_type
@@ -16,6 +16,7 @@ if TYPE_CHECKING:
 @dataclass
 class MainPresenter:
     view: MainView
+    service: CalculadoraProtocol
     relatorio_limpeza: dict | None = None
 
 
@@ -29,7 +30,7 @@ class MainPresenter:
             if not numeros:
                 raise ValueError("Nenhum número fornecido")
 
-            resultado = service.calcular_estatisticas(numeros)
+            resultado = self.service.calcular_estatisticas(numeros)
 
             saida_resultado = (
                 f"Média: {resultado.media:.2f}\n"
@@ -96,7 +97,7 @@ class MainPresenter:
         if not numeros:
             return None
 
-        resultado = service.calcular_estatisticas(numeros)
+        resultado = self.service.calcular_estatisticas(numeros)
         modas_str = ", ".join(f"{m:.2f}" for m in resultado.moda)
 
         return (
