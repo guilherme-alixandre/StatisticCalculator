@@ -21,7 +21,7 @@ def remover_duplicados(data_frame: pd.DataFrame, relatorio: dict) -> pd.DataFram
 
 def tratar_valores_faltantes(data_frame: pd.DataFrame, relatorio: dict) -> pd.DataFrame:
     df = data_frame.copy()
-    total_faltantes = int(df.isnull().sum().sum())
+    total_faltantes = int(df.isnull().to_numpy().sum())
 
     colunas_numericas = df.select_dtypes(include="number").columns
     colunas_categoricas = df.select_dtypes(exclude="number").columns

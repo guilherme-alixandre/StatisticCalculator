@@ -1,8 +1,7 @@
-from dataclasses import dataclass
+from typing import Protocol
 
 
-@dataclass
-class StatisticModel:
+class ModeloEstatisticoProtocol(Protocol):
     dados_iniciais: list[float]
     media: float
     mediana: float
@@ -13,3 +12,9 @@ class StatisticModel:
     iqr: float
     coeficiente_variacao: float
     id: int | None = None
+    
+
+
+class CalculadoraProtocol(Protocol):
+    def calcular_estatisticas(self, numeros: list[float]) -> ModeloEstatisticoProtocol:
+        ...
