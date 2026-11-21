@@ -1,6 +1,6 @@
 import pytest
 
-from enums.separatriz_enum import TipoSeparatriz
+from interface.variaveis.separatriz_enum import TipoSeparatriz
 from services.separatriz_service import (
     calcular_percentil,
     calcular_separatrizes,

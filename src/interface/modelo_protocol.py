@@ -5,12 +5,14 @@ class ModeloEstatisticoProtocol(Protocol):
     dados_iniciais: list[float]
     media: float
     mediana: float
-    moda: list[float] 
+    moda: list[float]
     desvio_padrao: float
     variancia: float
-    amplitude: float 
+    amplitude: float
     iqr: float
     coeficiente_variacao: float
+    assimetria: float
+    curtose: float
     id: int | None = None
     
 

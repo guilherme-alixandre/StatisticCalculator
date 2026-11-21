@@ -1,7 +1,7 @@
 import math
 
-from enums.separatriz_enum import TipoSeparatriz
-from models.separatriz_model import RegiaoSeparatrizModel
+from interface.variaveis.separatriz_enum import TipoSeparatriz
+from services.separatriz_model import RegiaoSeparatrizModel
 
 DIVISOES_POR_TIPO = {
     TipoSeparatriz.QUARTIL: 4,

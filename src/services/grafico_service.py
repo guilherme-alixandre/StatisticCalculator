@@ -5,7 +5,8 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import pandas as pd
 
-from enums.variables_enum import tipoVariavel
+from interface.variaveis.variables_enum import tipoVariavel
+from services.correlacao_model import RegressaoLinearModel
 
 COR_SERIE = "#2a78d6"
 COR_GRADE = "#e1e0d9"
@@ -78,6 +79,36 @@ def _grafico_barras(contagem: pd.Series, coluna: str, ordenar_eixo_x: bool):
     ax.set_xlabel(coluna, color=COR_TEXTO_MUTED)
     ax.set_ylabel("Contagem", color=COR_TEXTO_MUTED)
     plt.setp(ax.get_xticklabels(), rotation=30, ha="right")
+
+    fig.tight_layout()
+    return fig
+
+
+def gerar_grafico_dispersao(
+    x: list[float],
+    y: list[float],
+    coluna_x: str,
+    coluna_y: str,
+    modelo: RegressaoLinearModel | None = None,
+):
+    """Nuvem de pontos X×Y; se um modelo de regressão for informado, desenha a reta ajustada."""
+    fig, ax = plt.subplots(figsize=(7, 4.5))
+    _estilizar_eixos(fig, ax)
+
+    ax.scatter(x, y, color=COR_SERIE, alpha=0.7, edgecolor=COR_SUPERFICIE, linewidth=0.5)
+
+    if modelo is not None:
+        x_min, x_max = min(x), max(x)
+        y_min = modelo.intercepto + modelo.inclinacao * x_min
+        y_max = modelo.intercepto + modelo.inclinacao * x_max
+        ax.plot([x_min, x_max], [y_min, y_max], color=COR_TEXTO, linewidth=1.5)
+        titulo = f"Dispersão: {coluna_y} vs {coluna_x} (r={modelo.coeficiente_correlacao:.2f})"
+    else:
+        titulo = f"Dispersão: {coluna_y} vs {coluna_x}"
+
+    ax.set_title(titulo, color=COR_TEXTO, fontsize=12, loc="left", pad=12)
+    ax.set_xlabel(coluna_x, color=COR_TEXTO_MUTED)
+    ax.set_ylabel(coluna_y, color=COR_TEXTO_MUTED)
 
     fig.tight_layout()
     return fig

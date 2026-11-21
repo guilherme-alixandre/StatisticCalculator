@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from enums.variables_enum import tipoVariavel
+from interface.variaveis.variables_enum import tipoVariavel
 from services.grafico_service import gerar_grafico_coluna, gerar_graficos_dataframe, salvar_grafico
 
 

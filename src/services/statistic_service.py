@@ -1,6 +1,7 @@
 import math
 from collections import Counter
 
+from services.separatriz_service import calcular_percentil
 from services.statistic_model import ModeloEstatistico
 
 
@@ -8,25 +9,29 @@ def calcular_estatisticas(numeros: list[float]) -> ModeloEstatistico:
     if not numeros:
         raise ValueError("A lista não pode ser vazia.")
 
-    media     = calcular_media(numeros)
-    mediana   = calcular_mediana(numeros)
-    moda      = calcular_moda(numeros)
-    variancia = calcular_variancia(numeros, media)
-    desvio    = calcular_desvio_da_variancia(variancia)
-    amplitude = calcular_amplitude(numeros)
-    iqr       = calcular_iqr(numeros)
-    cv        = calcular_coeficiente_variacao(desvio, media)
+    media      = calcular_media(numeros)
+    mediana    = calcular_mediana(numeros)
+    moda       = calcular_moda(numeros)
+    variancia  = calcular_variancia(numeros, media)
+    desvio     = calcular_desvio_da_variancia(variancia)
+    amplitude  = calcular_amplitude(numeros)
+    iqr        = calcular_iqr(numeros)
+    cv         = calcular_coeficiente_variacao(desvio, media)
+    assimetria = calcular_assimetria(numeros, media)
+    curtose    = calcular_curtose(numeros, media)
 
     return ModeloEstatistico(
-        numeros,
-        media, 
-        mediana,
-        moda, 
-        desvio,
-        variancia,
-        amplitude,
-        iqr,
-        cv
+        dados_iniciais=numeros,
+        media=media,
+        mediana=mediana,
+        moda=moda,
+        desvio_padrao=desvio,
+        variancia=variancia,
+        amplitude=amplitude,
+        iqr=iqr,
+        coeficiente_variacao=cv,
+        assimetria=assimetria,
+        curtose=curtose,
     )
 
 
@@ -65,25 +70,60 @@ def calcular_amplitude(numeros: list[float]) -> float:
 
 
 def calcular_iqr(numeros: list[float]) -> float:
-    ordenados = sorted(numeros)
-    n = len(ordenados)
-    meio = n // 2
-    
-    if n % 2 == 0:
-        metade_inferior = ordenados[:meio]
-        metade_superior = ordenados[meio:]
-    else:
-        metade_inferior = ordenados[:meio]
-        metade_superior = ordenados[meio + 1:]
-        
-    q1 = calcular_mediana(metade_inferior) if metade_inferior else 0.0
-    q3 = calcular_mediana(metade_superior) if metade_superior else 0.0
-    
+    q1 = calcular_percentil(numeros, 25)
+    q3 = calcular_percentil(numeros, 75)
+
     return q3 - q1
 
 
 def calcular_coeficiente_variacao(desvio: float, media: float) -> float:
     if media == 0:
         return 0.0
-    return (desvio / media) * 100  
+    return (desvio / media) * 100
+
+
+def calcular_assimetria(numeros: list[float], media: float) -> float:
+    n = len(numeros)
+    if n < 3:
+        return 0.0
+
+    m2 = sum((x - media) ** 2 for x in numeros) / n
+    if m2 == 0:
+        return 0.0
+
+    m3 = sum((x - media) ** 3 for x in numeros) / n
+    g1 = m3 / m2 ** 1.5
+
+    return g1 * math.sqrt(n * (n - 1)) / (n - 2)
+
+
+def calcular_curtose(numeros: list[float], media: float) -> float:
+    n = len(numeros)
+    if n < 4:
+        return 0.0
+
+    m2 = sum((x - media) ** 2 for x in numeros) / n
+    if m2 == 0:
+        return 0.0
+
+    m4 = sum((x - media) ** 4 for x in numeros) / n
+    g2 = m4 / m2 ** 2 - 3
+
+    return ((n - 1) / ((n - 2) * (n - 3))) * ((n + 1) * g2 + 6)
+
+
+def interpretar_assimetria(valor: float) -> str:
+    if abs(valor) < 0.5:
+        return "aproximadamente simétrica"
+    if abs(valor) < 1:
+        return "moderadamente assimétrica à direita" if valor > 0 else "moderadamente assimétrica à esquerda"
+    return "fortemente assimétrica à direita" if valor > 0 else "fortemente assimétrica à esquerda"
+
+
+def interpretar_curtose(valor: float) -> str:
+    if valor > 0.5:
+        return "leptocúrtica (pico acentuado, caudas pesadas)"
+    if valor < -0.5:
+        return "platicúrtica (achatada)"
+    return "mesocúrtica (próxima da Normal)"
 

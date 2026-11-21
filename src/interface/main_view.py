@@ -15,12 +15,16 @@ class MainView(TkinterDnD.Tk):
     def __init__(self):
         super().__init__()
         self.title("Calculadora Estatistica")
-        self.geometry("600x600")
+        self.geometry("1100x820")
+        self.minsize(950, 680)
         self.controller = None
         self.caminho_arquivo = None
         self.pilha_perguntas = []
         self.colunas_ordinais = []
+        self.graficos_disponiveis = {}
+        self.pasta_graficos_atual = None
 
+        self._aplicar_estilo()
         self.criar_interface()
 
     def set_controller(self, controller: MainPresenter):
@@ -28,17 +32,43 @@ class MainView(TkinterDnD.Tk):
 
     # --- MONTAGEM DA INTERFACE ---
 
+    def _aplicar_estilo(self):
+        estilo = ttk.Style(self)
+        for tema in ("vista", "clam"):
+            if tema in estilo.theme_names():
+                estilo.theme_use(tema)
+                break
+
+        fonte_padrao = ("Segoe UI", 10)
+        estilo.configure(".", font=fonte_padrao)
+        estilo.configure("TButton", padding=6)
+        estilo.configure("TLabelframe.Label", font=("Segoe UI", 10, "bold"))
+
+
     def criar_interface(self):
-        main_frame = ttk.Frame(self, padding="20")
+        main_frame = ttk.Frame(self, padding="15")
         main_frame.pack(fill=tk.BOTH, expand=True)
 
-        self.notebook = ttk.Notebook(main_frame)
-        self.notebook.pack(fill=tk.X, pady=(0, 20))
+        paned = ttk.PanedWindow(main_frame, orient=tk.VERTICAL)
+        paned.pack(fill=tk.BOTH, expand=True)
+
+        frame_abas = ttk.Frame(paned)
+        frame_resultado = ttk.Frame(paned)
+        paned.add(frame_abas, weight=3)
+        paned.add(frame_resultado, weight=2)
+
+        self.notebook = ttk.Notebook(frame_abas)
+        self.notebook.pack(fill=tk.BOTH, expand=True)
 
         self._criar_aba_manual(self.notebook)
         self._criar_aba_arquivo(self.notebook)
         self._criar_aba_perguntas(self.notebook)
-        self._criar_area_resultado(main_frame)
+        self._criar_aba_separatrizes(self.notebook)
+        self._criar_aba_correlacao(self.notebook)
+        self._criar_aba_geradores(self.notebook)
+        self._criar_aba_detector(self.notebook)
+        self._criar_aba_graficos(self.notebook)
+        self._criar_area_resultado(frame_resultado)
 
 
     def _criar_aba_manual(self, notebook: ttk.Notebook):
@@ -120,21 +150,568 @@ class MainView(TkinterDnD.Tk):
         ).pack(anchor=tk.W)
 
 
-    def _criar_area_resultado(self, main_frame: ttk.Frame):
-        frame_resultado = ttk.Frame(main_frame)
-        frame_resultado.pack(fill=tk.BOTH, expand=True)
-
-        ttk.Separator(frame_resultado, orient="horizontal").pack(
-            fill=tk.X, pady=(0, 10)
-        )
+    def _criar_aba_separatrizes(self, notebook: ttk.Notebook):
+        aba = ttk.Frame(notebook, padding="15")
+        notebook.add(aba, text="Separatrizes")
 
         ttk.Label(
-            frame_resultado, text="Resultado:", font=("Arial", 10, "bold")
-        ).pack(anchor=tk.W, pady=(0, 5))
+            aba, text="Consulte em qual região (quartil/decil/percentil) um valor está:"
+        ).pack(anchor=tk.W, pady=(0, 10))
+
+        frame_form = ttk.Frame(aba)
+        frame_form.pack(fill=tk.X)
+
+        ttk.Label(frame_form, text="Coluna:").grid(row=0, column=0, sticky=tk.W, pady=3)
+        self.combo_coluna_separatriz = ttk.Combobox(frame_form, state="disabled", width=25)
+        self.combo_coluna_separatriz.grid(row=0, column=1, padx=(10, 0))
+
+        ttk.Label(frame_form, text="Tipo:").grid(row=1, column=0, sticky=tk.W, pady=3)
+        self.combo_tipo_separatriz = ttk.Combobox(
+            frame_form,
+            state="disabled",
+            width=25,
+            values=["Quartil", "Decil", "Percentil"],
+        )
+        self.combo_tipo_separatriz.grid(row=1, column=1, padx=(10, 0))
+
+        ttk.Label(frame_form, text="Valor:").grid(row=2, column=0, sticky=tk.W, pady=3)
+        self.entry_valor_separatriz = ttk.Entry(frame_form, width=27, state="disabled")
+        self.entry_valor_separatriz.grid(row=2, column=1, padx=(10, 0))
+
+        self.btn_consultar_regiao = ttk.Button(
+            aba, text="Consultar Região", command=self._consultar_regiao, state="disabled"
+        )
+        self.btn_consultar_regiao.pack(anchor=tk.W, pady=(15, 5))
+
+        self.lbl_resultado_regiao = ttk.Label(aba, text="", wraplength=480, font=("Segoe UI", 10, "bold"))
+        self.lbl_resultado_regiao.pack(anchor=tk.W, pady=(0, 10))
+
+        self.lbl_formula_separatriz = ttk.Label(
+            aba, text="", wraplength=480, foreground="#555555", font=("Segoe UI", 8)
+        )
+        self.lbl_formula_separatriz.pack(anchor=tk.W)
+
+
+    def _consultar_regiao(self):
+        if not self.controller:
+            return
+
+        coluna = self.combo_coluna_separatriz.get()
+        tipo = self.combo_tipo_separatriz.get()
+        valor = self.entry_valor_separatriz.get()
+
+        if not coluna or not tipo or not valor.strip():
+            messagebox.showwarning("Aviso", "Selecione a coluna, o tipo e informe um valor.")
+            return
+
+        self.controller.consultar_regiao_valor(coluna, tipo, valor)
+
+
+    def _abrir_pasta_graficos(self):
+        if self.pasta_graficos_atual:
+            os.startfile(self.pasta_graficos_atual)
+
+
+    def habilitar_consulta_regiao(self, colunas: list[str]):
+        self.combo_coluna_separatriz.config(values=colunas)
+        self.combo_coluna_separatriz.config(state="readonly" if colunas else "disabled")
+        if colunas:
+            self.combo_coluna_separatriz.current(0)
+
+        self.combo_tipo_separatriz.config(state="readonly" if colunas else "disabled")
+        if colunas:
+            self.combo_tipo_separatriz.current(0)
+
+        self.entry_valor_separatriz.config(state="normal" if colunas else "disabled")
+        self.btn_consultar_regiao.config(state="normal" if colunas else "disabled")
+
+
+    def exibir_resultado_regiao(self, texto: str, formula: str = ""):
+        self.lbl_resultado_regiao.config(text=texto)
+        self.lbl_formula_separatriz.config(text=formula)
+
+
+    def exibir_graficos_gerados(self, caminhos: dict):
+        if not caminhos:
+            return
+
+        self.graficos_disponiveis.update(caminhos)
+        self.pasta_graficos_atual = os.path.dirname(next(iter(caminhos.values())))
+        self.btn_abrir_pasta_graficos.config(state="normal")
+
+        nomes = list(self.graficos_disponiveis.keys())
+        self.combo_grafico_atual.config(values=nomes, state="readonly")
+
+        ultimo_nome = list(caminhos.keys())[-1]
+        self.combo_grafico_atual.set(ultimo_nome)
+        self._exibir_grafico_selecionado()
+
+
+    def _criar_aba_graficos(self, notebook: ttk.Notebook):
+        aba = ttk.Frame(notebook, padding="15")
+        notebook.add(aba, text="Gráficos")
+
+        frame_topo = ttk.Frame(aba)
+        frame_topo.pack(fill=tk.X, pady=(0, 10))
+
+        ttk.Label(frame_topo, text="Gráfico:").pack(side=tk.LEFT)
+        self.combo_grafico_atual = ttk.Combobox(frame_topo, state="disabled", width=40)
+        self.combo_grafico_atual.pack(side=tk.LEFT, padx=(10, 10))
+        self.combo_grafico_atual.bind("<<ComboboxSelected>>", self._exibir_grafico_selecionado)
+
+        self.btn_abrir_pasta_graficos = ttk.Button(
+            frame_topo, text="Abrir pasta de gráficos", command=self._abrir_pasta_graficos, state="disabled"
+        )
+        self.btn_abrir_pasta_graficos.pack(side=tk.LEFT)
+
+        frame_imagem = ttk.Frame(aba, relief="solid", borderwidth=1)
+        frame_imagem.pack(fill=tk.BOTH, expand=True)
+
+        self.lbl_imagem_grafico = ttk.Label(
+            frame_imagem,
+            text="Nenhum gráfico gerado ainda — processe um arquivo ou use alguma das análises.",
+            anchor=tk.CENTER,
+            justify=tk.CENTER,
+        )
+        self.lbl_imagem_grafico.pack(fill=tk.BOTH, expand=True)
+
+
+    def _exibir_grafico_selecionado(self, event=None):
+        nome = self.combo_grafico_atual.get()
+        caminho = self.graficos_disponiveis.get(nome)
+
+        if not caminho or not os.path.exists(caminho):
+            return
+
+        imagem = tk.PhotoImage(file=caminho)
+        fator = max(1, imagem.width() // 700)
+        if fator > 1:
+            imagem = imagem.subsample(fator)
+
+        self._imagem_grafico_atual = imagem  # mantém referência viva (evita garbage collection)
+        self.lbl_imagem_grafico.config(image=imagem, text="")
+
+
+    def _criar_aba_correlacao(self, notebook: ttk.Notebook):
+        aba = ttk.Frame(notebook, padding="15")
+        notebook.add(aba, text="Correlação")
+
+        ttk.Label(
+            aba, text="Calcule a correlação e a regressão linear entre duas colunas numéricas:"
+        ).pack(anchor=tk.W, pady=(0, 10))
+
+        frame_form = ttk.Frame(aba)
+        frame_form.pack(fill=tk.X)
+
+        ttk.Label(frame_form, text="Coluna X:").grid(row=0, column=0, sticky=tk.W, pady=3)
+        self.combo_coluna_x_correlacao = ttk.Combobox(frame_form, state="disabled", width=25)
+        self.combo_coluna_x_correlacao.grid(row=0, column=1, padx=(10, 0))
+
+        ttk.Label(frame_form, text="Coluna Y:").grid(row=1, column=0, sticky=tk.W, pady=3)
+        self.combo_coluna_y_correlacao = ttk.Combobox(frame_form, state="disabled", width=25)
+        self.combo_coluna_y_correlacao.grid(row=1, column=1, padx=(10, 0))
+
+        self.btn_calcular_correlacao = ttk.Button(
+            aba, text="Calcular Correlação", command=self._calcular_correlacao, state="disabled"
+        )
+        self.btn_calcular_correlacao.pack(anchor=tk.W, pady=(15, 5))
+
+        self.lbl_resultado_correlacao = ttk.Label(aba, text="", wraplength=480, justify=tk.LEFT)
+        self.lbl_resultado_correlacao.pack(anchor=tk.W, pady=(0, 5))
+
+        self.lbl_formula_correlacao = ttk.Label(
+            aba, text="", wraplength=480, foreground="#555555", font=("Segoe UI", 8)
+        )
+        self.lbl_formula_correlacao.pack(anchor=tk.W, pady=(0, 15))
+
+        ttk.Separator(aba, orient="horizontal").pack(fill=tk.X, pady=(0, 15))
+
+        frame_previsao = ttk.Frame(aba)
+        frame_previsao.pack(fill=tk.X)
+
+        ttk.Label(frame_previsao, text="Prever Y a partir de X:").grid(row=0, column=0, sticky=tk.W)
+        self.entry_valor_previsao = ttk.Entry(frame_previsao, width=20, state="disabled")
+        self.entry_valor_previsao.grid(row=0, column=1, padx=(10, 0))
+
+        self.btn_prever = ttk.Button(
+            frame_previsao, text="Prever", command=self._prever, state="disabled"
+        )
+        self.btn_prever.grid(row=0, column=2, padx=(10, 0))
+
+        self.lbl_resultado_previsao = ttk.Label(aba, text="", font=("Arial", 10, "bold"))
+        self.lbl_resultado_previsao.pack(anchor=tk.W, pady=(10, 0))
+
+
+    def _calcular_correlacao(self):
+        if not self.controller:
+            return
+
+        coluna_x = self.combo_coluna_x_correlacao.get()
+        coluna_y = self.combo_coluna_y_correlacao.get()
+
+        if not coluna_x or not coluna_y:
+            messagebox.showwarning("Aviso", "Selecione as duas colunas.")
+            return
+
+        self.controller.consultar_correlacao(coluna_x, coluna_y)
+
+
+    def _prever(self):
+        if not self.controller:
+            return
+
+        valor = self.entry_valor_previsao.get()
+        if not valor.strip():
+            messagebox.showwarning("Aviso", "Informe um valor de X.")
+            return
+
+        self.controller.prever_valor_y(valor)
+
+
+    def habilitar_correlacao(self, colunas: list[str]):
+        estado = "readonly" if colunas else "disabled"
+
+        self.combo_coluna_x_correlacao.config(values=colunas, state=estado)
+        self.combo_coluna_y_correlacao.config(values=colunas, state=estado)
+        if colunas:
+            self.combo_coluna_x_correlacao.current(0)
+            self.combo_coluna_y_correlacao.current(min(1, len(colunas) - 1))
+
+        self.btn_calcular_correlacao.config(state="normal" if colunas else "disabled")
+
+        if not colunas:
+            self.entry_valor_previsao.config(state="disabled")
+            self.btn_prever.config(state="disabled")
+
+
+    def exibir_resultado_correlacao(self, texto: str, formula: str = ""):
+        self.lbl_resultado_correlacao.config(text=texto)
+        self.lbl_formula_correlacao.config(text=formula)
+
+        estado = "disabled" if texto.startswith("Erro") else "normal"
+        self.entry_valor_previsao.config(state=estado)
+        self.btn_prever.config(state=estado)
+
+
+    def exibir_resultado_previsao(self, texto: str):
+        self.lbl_resultado_previsao.config(text=texto)
+
+
+    def _criar_aba_geradores(self, notebook: ttk.Notebook):
+        aba = ttk.Frame(notebook, padding="15")
+        notebook.add(aba, text="Geradores")
+
+        self._criar_secao_gerador_univariado(aba)
+        ttk.Separator(aba, orient="horizontal").pack(fill=tk.X, pady=15)
+        self._criar_secao_gerador_bivariado(aba)
+
+
+    def _criar_secao_gerador_univariado(self, aba: ttk.Frame):
+        frame = ttk.LabelFrame(aba, text=" Gerador Univariado ", padding=10)
+        frame.pack(fill=tk.X)
+
+        ttk.Label(frame, text="Coluna de origem:").grid(row=0, column=0, sticky=tk.W, pady=3)
+        self.combo_coluna_origem_gerador = ttk.Combobox(frame, state="disabled", width=22)
+        self.combo_coluna_origem_gerador.grid(row=0, column=1, padx=(10, 0))
+
+        ttk.Label(frame, text="Modo:").grid(row=1, column=0, sticky=tk.W, pady=3)
+        self.combo_modo_univariado = ttk.Combobox(
+            frame,
+            state="disabled",
+            width=35,
+            values=[
+                "Preservar estatísticas (paramétrico)",
+                "Preservar estatísticas (bootstrap+ruído)",
+                "Novos parâmetros",
+            ],
+        )
+        self.combo_modo_univariado.grid(row=1, column=1, columnspan=2, padx=(10, 0), sticky=tk.W)
+        self.combo_modo_univariado.bind("<<ComboboxSelected>>", self._alternar_campos_univariado)
+
+        ttk.Label(frame, text="Média (se novos parâmetros):").grid(row=2, column=0, sticky=tk.W, pady=3)
+        self.entry_media_gerador = ttk.Entry(frame, width=15, state="disabled")
+        self.entry_media_gerador.grid(row=2, column=1, padx=(10, 0), sticky=tk.W)
+
+        ttk.Label(frame, text="Desvio (se novos parâmetros):").grid(row=3, column=0, sticky=tk.W, pady=3)
+        self.entry_desvio_gerador = ttk.Entry(frame, width=15, state="disabled")
+        self.entry_desvio_gerador.grid(row=3, column=1, padx=(10, 0), sticky=tk.W)
+
+        ttk.Label(frame, text="N (quantidade a gerar):").grid(row=4, column=0, sticky=tk.W, pady=3)
+        self.entry_n_gerador = ttk.Entry(frame, width=15, state="disabled")
+        self.entry_n_gerador.grid(row=4, column=1, padx=(10, 0), sticky=tk.W)
+
+        self.btn_gerar_univariado = ttk.Button(
+            frame, text="Gerar", command=self._gerar_univariado, state="disabled"
+        )
+        self.btn_gerar_univariado.grid(row=5, column=0, pady=(10, 0), sticky=tk.W)
+
+        self.lbl_resultado_gerador_univariado = ttk.Label(frame, text="", wraplength=480, justify=tk.LEFT)
+        self.lbl_resultado_gerador_univariado.grid(row=6, column=0, columnspan=3, sticky=tk.W, pady=(10, 0))
+
+        self.lbl_formula_gerador_univariado = ttk.Label(
+            frame, text="", wraplength=480, foreground="#555555", font=("Segoe UI", 8)
+        )
+        self.lbl_formula_gerador_univariado.grid(row=7, column=0, columnspan=3, sticky=tk.W, pady=(5, 0))
+
+
+    def _criar_secao_gerador_bivariado(self, aba: ttk.Frame):
+        frame = ttk.LabelFrame(aba, text=" Gerador Bivariado ", padding=10)
+        frame.pack(fill=tk.X)
+
+        ttk.Label(frame, text="Coluna X:").grid(row=0, column=0, sticky=tk.W, pady=3)
+        self.combo_coluna_x_gerador = ttk.Combobox(frame, state="disabled", width=22)
+        self.combo_coluna_x_gerador.grid(row=0, column=1, padx=(10, 0))
+
+        ttk.Label(frame, text="Coluna Y:").grid(row=1, column=0, sticky=tk.W, pady=3)
+        self.combo_coluna_y_gerador = ttk.Combobox(frame, state="disabled", width=22)
+        self.combo_coluna_y_gerador.grid(row=1, column=1, padx=(10, 0))
+
+        ttk.Label(frame, text="Modo:").grid(row=2, column=0, sticky=tk.W, pady=3)
+        self.combo_modo_bivariado = ttk.Combobox(
+            frame,
+            state="disabled",
+            width=35,
+            values=["Preservar correlação original", "Novos parâmetros"],
+        )
+        self.combo_modo_bivariado.grid(row=2, column=1, columnspan=2, padx=(10, 0), sticky=tk.W)
+        self.combo_modo_bivariado.bind("<<ComboboxSelected>>", self._alternar_campos_bivariado)
+
+        campos = [
+            ("Média X:", "entry_media_x_gerador"),
+            ("Desvio X:", "entry_desvio_x_gerador"),
+            ("Média Y:", "entry_media_y_gerador"),
+            ("Desvio Y:", "entry_desvio_y_gerador"),
+            ("Correlação alvo (-1 a 1):", "entry_correlacao_gerador"),
+        ]
+        for indice, (rotulo, nome_atributo) in enumerate(campos, start=3):
+            ttk.Label(frame, text=rotulo).grid(row=indice, column=0, sticky=tk.W, pady=3)
+            entry = ttk.Entry(frame, width=15, state="disabled")
+            entry.grid(row=indice, column=1, padx=(10, 0), sticky=tk.W)
+            setattr(self, nome_atributo, entry)
+
+        ttk.Label(frame, text="N (quantidade a gerar):").grid(row=8, column=0, sticky=tk.W, pady=3)
+        self.entry_n_bivariado = ttk.Entry(frame, width=15, state="disabled")
+        self.entry_n_bivariado.grid(row=8, column=1, padx=(10, 0), sticky=tk.W)
+
+        self.btn_gerar_bivariado = ttk.Button(
+            frame, text="Gerar", command=self._gerar_bivariado, state="disabled"
+        )
+        self.btn_gerar_bivariado.grid(row=9, column=0, pady=(10, 0), sticky=tk.W)
+
+        self.lbl_resultado_gerador_bivariado = ttk.Label(frame, text="", wraplength=480, justify=tk.LEFT)
+        self.lbl_resultado_gerador_bivariado.grid(row=10, column=0, columnspan=3, sticky=tk.W, pady=(10, 0))
+
+        self.lbl_formula_gerador_bivariado = ttk.Label(
+            frame, text="", wraplength=480, foreground="#555555", font=("Segoe UI", 8)
+        )
+        self.lbl_formula_gerador_bivariado.grid(row=11, column=0, columnspan=3, sticky=tk.W, pady=(5, 0))
+
+
+    def _alternar_campos_univariado(self, event=None):
+        novos_parametros = self.combo_modo_univariado.get() == "Novos parâmetros"
+        estado = "normal" if novos_parametros else "disabled"
+
+        self.entry_media_gerador.config(state=estado)
+        self.entry_desvio_gerador.config(state=estado)
+        self.combo_coluna_origem_gerador.config(state="disabled" if novos_parametros else "readonly")
+
+
+    def _alternar_campos_bivariado(self, event=None):
+        novos_parametros = self.combo_modo_bivariado.get() == "Novos parâmetros"
+        estado = "normal" if novos_parametros else "disabled"
+
+        for nome_atributo in (
+            "entry_media_x_gerador", "entry_desvio_x_gerador",
+            "entry_media_y_gerador", "entry_desvio_y_gerador", "entry_correlacao_gerador",
+        ):
+            getattr(self, nome_atributo).config(state=estado)
+
+        estado_colunas = "disabled" if novos_parametros else "readonly"
+        self.combo_coluna_x_gerador.config(state=estado_colunas)
+        self.combo_coluna_y_gerador.config(state=estado_colunas)
+
+
+    def _gerar_univariado(self):
+        if not self.controller:
+            return
+
+        n_texto = self.entry_n_gerador.get()
+        modo_texto = self.combo_modo_univariado.get()
+        if not modo_texto or not n_texto.strip():
+            messagebox.showwarning("Aviso", "Informe o modo e o N.")
+            return
+
+        self.controller.gerar_dados_univariado(
+            self.combo_coluna_origem_gerador.get() or None,
+            n_texto,
+            modo_texto,
+            self.entry_media_gerador.get() or None,
+            self.entry_desvio_gerador.get() or None,
+        )
+
+
+    def _gerar_bivariado(self):
+        if not self.controller:
+            return
+
+        n_texto = self.entry_n_bivariado.get()
+        modo_texto = self.combo_modo_bivariado.get()
+        if not modo_texto or not n_texto.strip():
+            messagebox.showwarning("Aviso", "Informe o modo e o N.")
+            return
+
+        parametros = {
+            "media_x": self.entry_media_x_gerador.get(),
+            "desvio_x": self.entry_desvio_x_gerador.get(),
+            "media_y": self.entry_media_y_gerador.get(),
+            "desvio_y": self.entry_desvio_y_gerador.get(),
+            "correlacao": self.entry_correlacao_gerador.get(),
+        }
+
+        self.controller.gerar_dados_bivariado(
+            self.combo_coluna_x_gerador.get() or None,
+            self.combo_coluna_y_gerador.get() or None,
+            n_texto,
+            modo_texto,
+            parametros,
+        )
+
+
+    def habilitar_gerador_univariado(self, colunas: list[str]):
+        self.combo_coluna_origem_gerador.config(values=colunas, state="readonly" if colunas else "disabled")
+        if colunas:
+            self.combo_coluna_origem_gerador.current(0)
+
+        self.combo_modo_univariado.config(state="readonly")
+        self.combo_modo_univariado.current(0)
+        self.entry_n_gerador.config(state="normal")
+        self.btn_gerar_univariado.config(state="normal")
+        self._alternar_campos_univariado()
+
+
+    def habilitar_gerador_bivariado(self, colunas: list[str]):
+        estado = "readonly" if colunas else "disabled"
+
+        self.combo_coluna_x_gerador.config(values=colunas, state=estado)
+        self.combo_coluna_y_gerador.config(values=colunas, state=estado)
+        if colunas:
+            self.combo_coluna_x_gerador.current(0)
+            self.combo_coluna_y_gerador.current(min(1, len(colunas) - 1))
+
+        self.combo_modo_bivariado.config(state="readonly" if colunas else "disabled")
+        if colunas:
+            self.combo_modo_bivariado.current(0)
+
+        self.entry_n_bivariado.config(state="normal" if colunas else "disabled")
+        self.btn_gerar_bivariado.config(state="normal" if colunas else "disabled")
+        self._alternar_campos_bivariado()
+
+
+    def exibir_resultado_gerador_univariado(self, texto: str, formula: str = ""):
+        self.lbl_resultado_gerador_univariado.config(text=texto)
+        self.lbl_formula_gerador_univariado.config(text=formula)
+
+
+    def exibir_resultado_gerador_bivariado(self, texto: str, formula: str = ""):
+        self.lbl_resultado_gerador_bivariado.config(text=texto)
+        self.lbl_formula_gerador_bivariado.config(text=formula)
+
+
+    def _criar_aba_detector(self, notebook: ttk.Notebook):
+        aba = ttk.Frame(notebook, padding="15")
+        notebook.add(aba, text="Detector")
+
+        ttk.Label(
+            aba, text="Analise uma coluna em busca de indícios de dados artificiais:"
+        ).pack(anchor=tk.W, pady=(0, 10))
+
+        frame_form = ttk.Frame(aba)
+        frame_form.pack(fill=tk.X)
+
+        ttk.Label(frame_form, text="Coluna:").grid(row=0, column=0, sticky=tk.W, pady=3)
+        self.combo_coluna_detector = ttk.Combobox(frame_form, state="disabled", width=25)
+        self.combo_coluna_detector.grid(row=0, column=1, padx=(10, 0))
+
+        ttk.Label(frame_form, text="2ª coluna (correlação, opcional):").grid(row=1, column=0, sticky=tk.W, pady=3)
+        self.combo_coluna_correlacao_detector = ttk.Combobox(frame_form, state="disabled", width=25)
+        self.combo_coluna_correlacao_detector.grid(row=1, column=1, padx=(10, 0))
+
+        frame_botoes = ttk.Frame(aba)
+        frame_botoes.pack(fill=tk.X, pady=(10, 10))
+
+        self.btn_detectar = ttk.Button(
+            frame_botoes, text="Detectar", command=self._detectar, state="disabled"
+        )
+        self.btn_detectar.pack(side=tk.LEFT)
+
+        self.btn_testar_dados_gerados_univariado = ttk.Button(
+            frame_botoes,
+            text="Testar dados gerados (univariado)",
+            command=lambda: self._testar_dados_gerados("univariado"),
+        )
+        self.btn_testar_dados_gerados_univariado.pack(side=tk.LEFT, padx=(10, 0))
+
+        self.btn_testar_dados_gerados_bivariado = ttk.Button(
+            frame_botoes,
+            text="Testar dados gerados (bivariado)",
+            command=lambda: self._testar_dados_gerados("bivariado"),
+        )
+        self.btn_testar_dados_gerados_bivariado.pack(side=tk.LEFT, padx=(10, 0))
+
+        self.txt_resultado_detector = scrolledtext.ScrolledText(
+            aba, font=("Arial", 9), wrap=tk.WORD, height=12, bd=1, relief="solid"
+        )
+        self.txt_resultado_detector.pack(fill=tk.BOTH, expand=True)
+        self.txt_resultado_detector.insert(tk.END, "Nenhuma análise realizada ainda.")
+        self.txt_resultado_detector.config(state="disabled")
+
+
+    def _detectar(self):
+        if not self.controller:
+            return
+
+        coluna = self.combo_coluna_detector.get()
+        if not coluna:
+            messagebox.showwarning("Aviso", "Selecione uma coluna.")
+            return
+
+        coluna_correlacao = self.combo_coluna_correlacao_detector.get() or None
+        self.controller.detectar_coluna(coluna, coluna_correlacao)
+
+
+    def _testar_dados_gerados(self, qual: str):
+        if not self.controller:
+            return
+
+        self.controller.detectar_dados_gerados(qual)
+
+
+    def habilitar_detector(self, colunas: list[str]):
+        estado = "readonly" if colunas else "disabled"
+
+        self.combo_coluna_detector.config(values=colunas, state=estado)
+        self.combo_coluna_correlacao_detector.config(values=[""] + colunas, state=estado)
+        if colunas:
+            self.combo_coluna_detector.current(0)
+
+        self.btn_detectar.config(state="normal" if colunas else "disabled")
+
+
+    def exibir_resultado_deteccao(self, texto: str):
+        self.txt_resultado_detector.config(state="normal")
+        self.txt_resultado_detector.delete("1.0", tk.END)
+        self.txt_resultado_detector.insert(tk.END, texto)
+        self.txt_resultado_detector.config(state="disabled")
+
+
+    def _criar_area_resultado(self, frame_resultado: ttk.Frame):
+        ttk.Label(
+            frame_resultado, text="Resultado:", font=("Segoe UI", 10, "bold")
+        ).pack(anchor=tk.W, pady=(5, 5))
 
         self.txt_resultado = scrolledtext.ScrolledText(
             frame_resultado,
-            font=("Arial", 10),
+            font=("Consolas", 10),
             wrap=tk.WORD,
             height=10,
             bd=1,
@@ -144,6 +721,67 @@ class MainView(TkinterDnD.Tk):
 
         self.txt_resultado.insert(tk.END, "Nenhum resultado processado ainda.")
         self.txt_resultado.config(state="disabled")
+
+        ttk.Button(
+            frame_resultado,
+            text="Salvar relatório",
+            command=self._salvar_relatorio,
+        ).pack(anchor=tk.W, pady=(10, 0))
+
+
+    def _salvar_relatorio(self):
+        texto = self.txt_resultado.get("1.0", tk.END).strip()
+        if not texto:
+            messagebox.showwarning("Aviso", "Não há resultado para salvar ainda.")
+            return
+
+        if self.controller:
+            uso_de_ia_texto = self._perguntar_uso_de_ia()
+            texto = self.controller.montar_relatorio_completo(texto, uso_de_ia_texto)
+
+        caminho = filedialog.asksaveasfilename(
+            title="Salvar relatório",
+            defaultextension=".txt",
+            filetypes=[("Arquivo de texto", "*.txt")],
+            initialfile="relatorio.txt",
+        )
+        if not caminho:
+            return
+
+        with open(caminho, "w", encoding="utf-8") as arquivo:
+            arquivo.write(texto)
+
+        messagebox.showinfo("Relatório salvo", f"Relatório salvo em:\n{caminho}")
+
+
+    def _perguntar_uso_de_ia(self) -> str:
+        """Pergunta opcional, antes de salvar, de como IA foi usada no trabalho (pode ficar em branco)."""
+        janela = tk.Toplevel(self)
+        janela.title("Uso de IA neste trabalho")
+        janela.geometry("420x220")
+        janela.transient(self)
+        janela.grab_set()
+
+        ttk.Label(
+            janela,
+            text="Como você usou IA neste trabalho? (opcional — pode editar depois no arquivo salvo)",
+            wraplength=380,
+            justify=tk.LEFT,
+        ).pack(anchor=tk.W, padx=10, pady=(10, 5))
+
+        texto_widget = tk.Text(janela, height=8, wrap=tk.WORD)
+        texto_widget.pack(fill=tk.BOTH, expand=True, padx=10)
+
+        resultado = {"texto": ""}
+
+        def confirmar():
+            resultado["texto"] = texto_widget.get("1.0", tk.END).strip()
+            janela.destroy()
+
+        ttk.Button(janela, text="Continuar", command=confirmar).pack(pady=10)
+
+        self.wait_window(janela)
+        return resultado["texto"]
 
     # --- FLUXO DE PERGUNTAS (aba dinâmica, empilha uma pergunta por vez) ---
 
