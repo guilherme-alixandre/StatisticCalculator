@@ -1,0 +1,114 @@
+from pathlib import Path
+
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+import pandas as pd
+
+from enums.variables_enum import tipoVariavel
+
+COR_SERIE = "#2a78d6"
+COR_GRADE = "#e1e0d9"
+COR_EIXO = "#c3c2b7"
+COR_TEXTO = "#0b0b0b"
+COR_TEXTO_MUTED = "#898781"
+COR_SUPERFICIE = "#fcfcfb"
+
+
+def gerar_grafico_coluna(serie: pd.Series, tipo: tipoVariavel, coluna: str):
+    """Escolhe o melhor tipo de gráfico de acordo com a classificação da variável."""
+    dados = serie.dropna()
+
+    if tipo == tipoVariavel.CONTINUA:
+        return _grafico_histograma(dados, coluna)
+
+    if tipo == tipoVariavel.DISCRETA:
+        contagem = dados.value_counts().sort_index()
+        return _grafico_barras(contagem, coluna, ordenar_eixo_x=True)
+
+    if tipo == tipoVariavel.ORDINAL:
+        categorias_em_ordem = list(dict.fromkeys(dados))
+        contagem = dados.value_counts().reindex(categorias_em_ordem)
+        return _grafico_barras(contagem, coluna, ordenar_eixo_x=False)
+
+    # NOMINAL e BINÁRIA: identidade de categoria, sem ordem natural
+    contagem = dados.value_counts()
+    return _grafico_barras(contagem, coluna, ordenar_eixo_x=False)
+
+
+def _estilizar_eixos(fig, ax):
+    fig.patch.set_facecolor(COR_SUPERFICIE)
+    ax.set_facecolor(COR_SUPERFICIE)
+    ax.spines["top"].set_visible(False)
+    ax.spines["right"].set_visible(False)
+    ax.spines["left"].set_visible(False)
+    ax.spines["bottom"].set_color(COR_EIXO)
+    ax.tick_params(colors=COR_TEXTO_MUTED)
+    ax.yaxis.grid(True, color=COR_GRADE, linewidth=0.8)
+    ax.set_axisbelow(True)
+
+
+def _grafico_histograma(dados: pd.Series, coluna: str):
+    fig, ax = plt.subplots(figsize=(7, 4.5))
+    _estilizar_eixos(fig, ax)
+
+    n_bins = min(30, max(5, int(len(dados) ** 0.5)))
+    ax.hist(dados, bins=n_bins, color=COR_SERIE, edgecolor=COR_SUPERFICIE, linewidth=0.5)
+
+    ax.set_title(f"Distribuição de {coluna}", color=COR_TEXTO, fontsize=12, loc="left", pad=12)
+    ax.set_xlabel(coluna, color=COR_TEXTO_MUTED)
+    ax.set_ylabel("Frequência", color=COR_TEXTO_MUTED)
+
+    fig.tight_layout()
+    return fig
+
+
+def _grafico_barras(contagem: pd.Series, coluna: str, ordenar_eixo_x: bool):
+    fig, ax = plt.subplots(figsize=(7, 4.5))
+    _estilizar_eixos(fig, ax)
+
+    rotulos = [str(v) for v in contagem.index]
+    ax.bar(rotulos, contagem.values, color=COR_SERIE, width=0.6)
+
+    if len(contagem) <= 15:
+        for indice, valor in enumerate(contagem.values):
+            ax.text(indice, valor, str(int(valor)), ha="center", va="bottom", color=COR_TEXTO, fontsize=9)
+
+    ax.set_title(f"Frequência de {coluna}", color=COR_TEXTO, fontsize=12, loc="left", pad=12)
+    ax.set_xlabel(coluna, color=COR_TEXTO_MUTED)
+    ax.set_ylabel("Contagem", color=COR_TEXTO_MUTED)
+    plt.setp(ax.get_xticklabels(), rotation=30, ha="right")
+
+    fig.tight_layout()
+    return fig
+
+
+def salvar_grafico(fig, pasta_saida: str | Path, nome_arquivo: str) -> str:
+    pasta = Path(pasta_saida)
+    pasta.mkdir(parents=True, exist_ok=True)
+
+    caminho = pasta / f"{nome_arquivo}.png"
+    fig.savefig(caminho, dpi=150, facecolor=fig.get_facecolor())
+    plt.close(fig)
+
+    return str(caminho)
+
+
+def gerar_graficos_dataframe(
+    data_frame: pd.DataFrame, classificacao_colunas: dict, pasta_saida: str | Path
+) -> dict[str, str]:
+    caminhos_gerados = {}
+
+    for coluna, tipo in classificacao_colunas.items():
+        if coluna not in data_frame.columns or data_frame[coluna].dropna().empty:
+            continue
+
+        fig = gerar_grafico_coluna(data_frame[coluna], tipo, coluna)
+        caminhos_gerados[coluna] = salvar_grafico(fig, pasta_saida, _slug(coluna))
+
+    return caminhos_gerados
+
+
+def _slug(texto: str) -> str:
+    seguro = "".join(caractere if caractere.isalnum() else "_" for caractere in str(texto))
+    return seguro.strip("_").lower() or "coluna"

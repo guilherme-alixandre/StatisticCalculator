@@ -32,6 +32,7 @@ class MainView(TkinterDnD.Tk):
         self._criar_aba_manual(self.notebook)
         self._criar_aba_arquivo(self.notebook)
         self._criar_aba_perguntas(self.notebook)
+        self._criar_aba_separatrizes(self.notebook)
         self._criar_area_resultado(main_frame)
 
     def _criar_aba_manual(self, notebook: ttk.Notebook):
@@ -108,6 +109,91 @@ class MainView(TkinterDnD.Tk):
             text='Processe um arquivo na aba "Entrada por Arquivo" para começar.',
             font=("Arial", 10, "italic"),
         ).pack(anchor=tk.W)
+
+    def _criar_aba_separatrizes(self, notebook: ttk.Notebook):
+        aba = ttk.Frame(notebook, padding="15")
+        notebook.add(aba, text="Separatrizes")
+
+        ttk.Label(
+            aba, text="Consulte em qual região (quartil/decil/percentil) um valor está:"
+        ).pack(anchor=tk.W, pady=(0, 10))
+
+        frame_form = ttk.Frame(aba)
+        frame_form.pack(fill=tk.X)
+
+        ttk.Label(frame_form, text="Coluna:").grid(row=0, column=0, sticky=tk.W, pady=3)
+        self.combo_coluna_separatriz = ttk.Combobox(frame_form, state="disabled", width=25)
+        self.combo_coluna_separatriz.grid(row=0, column=1, padx=(10, 0))
+
+        ttk.Label(frame_form, text="Tipo:").grid(row=1, column=0, sticky=tk.W, pady=3)
+        self.combo_tipo_separatriz = ttk.Combobox(
+            frame_form,
+            state="disabled",
+            width=25,
+            values=["Quartil", "Decil", "Percentil"],
+        )
+        self.combo_tipo_separatriz.grid(row=1, column=1, padx=(10, 0))
+
+        ttk.Label(frame_form, text="Valor:").grid(row=2, column=0, sticky=tk.W, pady=3)
+        self.entry_valor_separatriz = ttk.Entry(frame_form, width=27, state="disabled")
+        self.entry_valor_separatriz.grid(row=2, column=1, padx=(10, 0))
+
+        self.btn_consultar_regiao = ttk.Button(
+            aba, text="Consultar Região", command=self._consultar_regiao, state="disabled"
+        )
+        self.btn_consultar_regiao.pack(anchor=tk.W, pady=(15, 5))
+
+        self.lbl_resultado_regiao = ttk.Label(aba, text="", wraplength=480, font=("Arial", 10, "bold"))
+        self.lbl_resultado_regiao.pack(anchor=tk.W, pady=(0, 20))
+
+        ttk.Separator(aba, orient="horizontal").pack(fill=tk.X, pady=(0, 15))
+
+        self.btn_abrir_graficos = ttk.Button(
+            aba, text="Abrir pasta de gráficos gerados", command=self._abrir_pasta_graficos, state="disabled"
+        )
+        self.btn_abrir_graficos.pack(anchor=tk.W)
+
+    def _consultar_regiao(self):
+        if not self.controller:
+            return
+
+        coluna = self.combo_coluna_separatriz.get()
+        tipo = self.combo_tipo_separatriz.get()
+        valor = self.entry_valor_separatriz.get()
+
+        if not coluna or not tipo or not valor.strip():
+            messagebox.showwarning("Aviso", "Selecione a coluna, o tipo e informe um valor.")
+            return
+
+        self.controller.consultar_regiao_valor(coluna, tipo, valor)
+
+    def _abrir_pasta_graficos(self):
+        if getattr(self, "pasta_graficos_atual", None):
+            os.startfile(self.pasta_graficos_atual)
+
+    def habilitar_consulta_regiao(self, colunas: list[str]):
+        self.combo_coluna_separatriz.config(values=colunas)
+        self.combo_coluna_separatriz.config(state="readonly" if colunas else "disabled")
+        if colunas:
+            self.combo_coluna_separatriz.current(0)
+
+        self.combo_tipo_separatriz.config(state="readonly" if colunas else "disabled")
+        if colunas:
+            self.combo_tipo_separatriz.current(0)
+
+        self.entry_valor_separatriz.config(state="normal" if colunas else "disabled")
+        self.btn_consultar_regiao.config(state="normal" if colunas else "disabled")
+
+    def exibir_resultado_regiao(self, texto: str):
+        self.lbl_resultado_regiao.config(text=texto)
+
+    def exibir_graficos_gerados(self, caminhos: dict):
+        if not caminhos:
+            self.btn_abrir_graficos.config(state="disabled")
+            return
+
+        self.pasta_graficos_atual = os.path.dirname(next(iter(caminhos.values())))
+        self.btn_abrir_graficos.config(state="normal")
 
     def _criar_area_resultado(self, main_frame: ttk.Frame):
         frame_resultado = ttk.Frame(main_frame)

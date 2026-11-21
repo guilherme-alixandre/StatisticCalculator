@@ -4,3 +4,4 @@ __pycache__/
 .pytest_cache/
 src/.pytest_cache/
 src/tests/__pycache__/
+graficos_gerados/
