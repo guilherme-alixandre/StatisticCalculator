@@ -59,6 +59,7 @@ def test_processar_dados_ordinais_gera_relatorio_com_separatrizes_e_frequencia(p
     presenter.view.exibir_graficos_gerados.assert_called_once()
     caminhos = presenter.view.exibir_graficos_gerados.call_args[0][0]
     assert set(caminhos.keys()) == {"idade", "categoria"}
+    assert "graficos" in presenter.analises_realizadas
 
 
 def test_consultar_regiao_valor_retorna_descricao(presenter):

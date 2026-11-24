@@ -16,8 +16,14 @@ COR_TEXTO_MUTED = "#898781"
 COR_SUPERFICIE = "#fcfcfb"
 
 
-def gerar_grafico_coluna(serie: pd.Series, tipo: tipoVariavel, coluna: str):
-    """Escolhe o melhor tipo de gráfico de acordo com a classificação da variável."""
+def gerar_grafico_coluna(
+    serie: pd.Series, tipo: tipoVariavel, coluna: str, ordem_categorias: list[str] | None = None
+):
+    """Escolhe o melhor tipo de gráfico de acordo com a classificação da variável.
+
+    `ordem_categorias`: para ordinal textual, a ordem (menor→maior) informada pelo
+    usuário nas perguntas — sem ela, usa a ordem de primeira aparição nos dados
+    (aproximação, só correta se os dados já vierem na ordem certa)."""
     dados = serie.dropna()
 
     if tipo == tipoVariavel.CONTINUA:
@@ -28,7 +34,10 @@ def gerar_grafico_coluna(serie: pd.Series, tipo: tipoVariavel, coluna: str):
         return _grafico_barras(contagem, coluna, ordenar_eixo_x=True)
 
     if tipo == tipoVariavel.ORDINAL:
-        categorias_em_ordem = list(dict.fromkeys(dados))
+        if ordem_categorias:
+            categorias_em_ordem = [c for c in ordem_categorias if c in set(dados)]
+        else:
+            categorias_em_ordem = list(dict.fromkeys(dados))
         contagem = dados.value_counts().reindex(categorias_em_ordem)
         return _grafico_barras(contagem, coluna, ordenar_eixo_x=False)
 
@@ -126,15 +135,21 @@ def salvar_grafico(fig, pasta_saida: str | Path, nome_arquivo: str) -> str:
 
 
 def gerar_graficos_dataframe(
-    data_frame: pd.DataFrame, classificacao_colunas: dict, pasta_saida: str | Path
+    data_frame: pd.DataFrame,
+    classificacao_colunas: dict,
+    pasta_saida: str | Path,
+    ordens_categorias_ordinais: dict[str, list[str]] | None = None,
 ) -> dict[str, str]:
+    ordens_categorias_ordinais = ordens_categorias_ordinais or {}
     caminhos_gerados = {}
 
     for coluna, tipo in classificacao_colunas.items():
         if coluna not in data_frame.columns or data_frame[coluna].dropna().empty:
             continue
 
-        fig = gerar_grafico_coluna(data_frame[coluna], tipo, coluna)
+        fig = gerar_grafico_coluna(
+            data_frame[coluna], tipo, coluna, ordens_categorias_ordinais.get(coluna)
+        )
         caminhos_gerados[coluna] = salvar_grafico(fig, pasta_saida, _slug(coluna))
 
     return caminhos_gerados

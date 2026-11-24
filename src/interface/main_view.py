@@ -7,6 +7,8 @@ from typing import TYPE_CHECKING
 
 from tkinterdnd2 import DND_FILES, TkinterDnD
 
+from services import relatorio_pdf_service
+
 if TYPE_CHECKING:
     from main_presenter import MainPresenter
 
@@ -15,12 +17,13 @@ class MainView(TkinterDnD.Tk):
     def __init__(self):
         super().__init__()
         self.title("Calculadora Estatistica")
-        self.geometry("1100x820")
+        self.geometry("1400x820")
         self.minsize(950, 680)
         self.controller = None
         self.caminho_arquivo = None
         self.pilha_perguntas = []
         self.colunas_ordinais = []
+        self.ordens_categorias_ordinais = {}
         self.graficos_disponiveis = {}
         self.pasta_graficos_atual = None
 
@@ -49,7 +52,7 @@ class MainView(TkinterDnD.Tk):
         main_frame = ttk.Frame(self, padding="15")
         main_frame.pack(fill=tk.BOTH, expand=True)
 
-        paned = ttk.PanedWindow(main_frame, orient=tk.VERTICAL)
+        paned = ttk.PanedWindow(main_frame, orient=tk.HORIZONTAL)
         paned.pack(fill=tk.BOTH, expand=True)
 
         frame_abas = ttk.Frame(paned)
@@ -60,33 +63,14 @@ class MainView(TkinterDnD.Tk):
         self.notebook = ttk.Notebook(frame_abas)
         self.notebook.pack(fill=tk.BOTH, expand=True)
 
-        self._criar_aba_manual(self.notebook)
         self._criar_aba_arquivo(self.notebook)
         self._criar_aba_perguntas(self.notebook)
+        self._criar_aba_geradores(self.notebook)
         self._criar_aba_separatrizes(self.notebook)
         self._criar_aba_correlacao(self.notebook)
-        self._criar_aba_geradores(self.notebook)
         self._criar_aba_detector(self.notebook)
         self._criar_aba_graficos(self.notebook)
         self._criar_area_resultado(frame_resultado)
-
-
-    def _criar_aba_manual(self, notebook: ttk.Notebook):
-        aba_manual = ttk.Frame(notebook, padding="15")
-        notebook.add(aba_manual, text="Entrada Manual")
-
-        ttk.Label(
-            aba_manual, text="Digite números separados por vírgula:"
-        ).pack(anchor=tk.W, pady=(0, 5))
-
-        self.entry_dados = ttk.Entry(aba_manual, width=50)
-        self.entry_dados.pack(fill=tk.X, pady=(0, 15))
-
-        ttk.Button(
-            aba_manual,
-            text="Calcular Entrada",
-            command=self.processar_entrada_manual,
-        ).pack(anchor=tk.W)
 
 
     def _criar_aba_arquivo(self, notebook: ttk.Notebook):
@@ -428,11 +412,15 @@ class MainView(TkinterDnD.Tk):
         self.combo_modo_univariado.grid(row=1, column=1, columnspan=2, padx=(10, 0), sticky=tk.W)
         self.combo_modo_univariado.bind("<<ComboboxSelected>>", self._alternar_campos_univariado)
 
-        ttk.Label(frame, text="Média (se novos parâmetros):").grid(row=2, column=0, sticky=tk.W, pady=3)
+        ttk.Label(frame, text="Média desejada da coluna final (se novos parâmetros):").grid(
+            row=2, column=0, sticky=tk.W, pady=3
+        )
         self.entry_media_gerador = ttk.Entry(frame, width=15, state="disabled")
         self.entry_media_gerador.grid(row=2, column=1, padx=(10, 0), sticky=tk.W)
 
-        ttk.Label(frame, text="Desvio (se novos parâmetros):").grid(row=3, column=0, sticky=tk.W, pady=3)
+        ttk.Label(frame, text="Desvio desejado da coluna final (se novos parâmetros):").grid(
+            row=3, column=0, sticky=tk.W, pady=3
+        )
         self.entry_desvio_gerador = ttk.Entry(frame, width=15, state="disabled")
         self.entry_desvio_gerador.grid(row=3, column=1, padx=(10, 0), sticky=tk.W)
 
@@ -444,6 +432,14 @@ class MainView(TkinterDnD.Tk):
             frame, text="Gerar", command=self._gerar_univariado, state="disabled"
         )
         self.btn_gerar_univariado.grid(row=5, column=0, pady=(10, 0), sticky=tk.W)
+
+        self.btn_remover_gerado_univariado = ttk.Button(
+            frame,
+            text="Remover dados gerados",
+            command=self._remover_dados_gerados_univariado,
+            state="disabled",
+        )
+        self.btn_remover_gerado_univariado.grid(row=5, column=1, pady=(10, 0), sticky=tk.W)
 
         self.lbl_resultado_gerador_univariado = ttk.Label(frame, text="", wraplength=480, justify=tk.LEFT)
         self.lbl_resultado_gerador_univariado.grid(row=6, column=0, columnspan=3, sticky=tk.W, pady=(10, 0))
@@ -477,11 +473,11 @@ class MainView(TkinterDnD.Tk):
         self.combo_modo_bivariado.bind("<<ComboboxSelected>>", self._alternar_campos_bivariado)
 
         campos = [
-            ("Média X:", "entry_media_x_gerador"),
-            ("Desvio X:", "entry_desvio_x_gerador"),
-            ("Média Y:", "entry_media_y_gerador"),
-            ("Desvio Y:", "entry_desvio_y_gerador"),
-            ("Correlação alvo (-1 a 1):", "entry_correlacao_gerador"),
+            ("Média X desejada (coluna final):", "entry_media_x_gerador"),
+            ("Desvio X desejado (coluna final):", "entry_desvio_x_gerador"),
+            ("Média Y desejada (coluna final):", "entry_media_y_gerador"),
+            ("Desvio Y desejado (coluna final):", "entry_desvio_y_gerador"),
+            ("Correlação alvo da coluna final (-1 a 1):", "entry_correlacao_gerador"),
         ]
         for indice, (rotulo, nome_atributo) in enumerate(campos, start=3):
             ttk.Label(frame, text=rotulo).grid(row=indice, column=0, sticky=tk.W, pady=3)
@@ -498,6 +494,14 @@ class MainView(TkinterDnD.Tk):
         )
         self.btn_gerar_bivariado.grid(row=9, column=0, pady=(10, 0), sticky=tk.W)
 
+        self.btn_remover_gerado_bivariado = ttk.Button(
+            frame,
+            text="Remover dados gerados",
+            command=self._remover_dados_gerados_bivariado,
+            state="disabled",
+        )
+        self.btn_remover_gerado_bivariado.grid(row=9, column=1, pady=(10, 0), sticky=tk.W)
+
         self.lbl_resultado_gerador_bivariado = ttk.Label(frame, text="", wraplength=480, justify=tk.LEFT)
         self.lbl_resultado_gerador_bivariado.grid(row=10, column=0, columnspan=3, sticky=tk.W, pady=(10, 0))
 
@@ -508,12 +512,14 @@ class MainView(TkinterDnD.Tk):
 
 
     def _alternar_campos_univariado(self, event=None):
+        # A coluna de origem/destino fica sempre selecionável — mesmo em "Novos
+        # parâmetros" os dados novos são somados a ela (nunca criam coluna nova),
+        # e os parâmetros informados passam a ser a meta da coluna final combinada.
         novos_parametros = self.combo_modo_univariado.get() == "Novos parâmetros"
         estado = "normal" if novos_parametros else "disabled"
 
         self.entry_media_gerador.config(state=estado)
         self.entry_desvio_gerador.config(state=estado)
-        self.combo_coluna_origem_gerador.config(state="disabled" if novos_parametros else "readonly")
 
 
     def _alternar_campos_bivariado(self, event=None):
@@ -525,10 +531,6 @@ class MainView(TkinterDnD.Tk):
             "entry_media_y_gerador", "entry_desvio_y_gerador", "entry_correlacao_gerador",
         ):
             getattr(self, nome_atributo).config(state=estado)
-
-        estado_colunas = "disabled" if novos_parametros else "readonly"
-        self.combo_coluna_x_gerador.config(state=estado_colunas)
-        self.combo_coluna_y_gerador.config(state=estado_colunas)
 
 
     def _gerar_univariado(self):
@@ -577,6 +579,16 @@ class MainView(TkinterDnD.Tk):
         )
 
 
+    def _remover_dados_gerados_univariado(self):
+        if self.controller:
+            self.controller.remover_dados_gerados_univariado()
+
+
+    def _remover_dados_gerados_bivariado(self):
+        if self.controller:
+            self.controller.remover_dados_gerados_bivariado()
+
+
     def habilitar_gerador_univariado(self, colunas: list[str]):
         self.combo_coluna_origem_gerador.config(values=colunas, state="readonly" if colunas else "disabled")
         if colunas:
@@ -586,6 +598,7 @@ class MainView(TkinterDnD.Tk):
         self.combo_modo_univariado.current(0)
         self.entry_n_gerador.config(state="normal")
         self.btn_gerar_univariado.config(state="normal")
+        self.btn_remover_gerado_univariado.config(state="disabled")
         self._alternar_campos_univariado()
 
 
@@ -604,6 +617,7 @@ class MainView(TkinterDnD.Tk):
 
         self.entry_n_bivariado.config(state="normal" if colunas else "disabled")
         self.btn_gerar_bivariado.config(state="normal" if colunas else "disabled")
+        self.btn_remover_gerado_bivariado.config(state="disabled")
         self._alternar_campos_bivariado()
 
 
@@ -615,6 +629,21 @@ class MainView(TkinterDnD.Tk):
     def exibir_resultado_gerador_bivariado(self, texto: str, formula: str = ""):
         self.lbl_resultado_gerador_bivariado.config(text=texto)
         self.lbl_formula_gerador_bivariado.config(text=formula)
+
+
+    def habilitar_remover_gerado_univariado(self):
+        self.btn_remover_gerado_univariado.config(state="normal")
+
+
+    def habilitar_remover_gerado_bivariado(self):
+        self.btn_remover_gerado_bivariado.config(state="normal")
+
+
+    def confirmar_geracao_distorcida(self, detalhes: str) -> bool:
+        return messagebox.askyesno(
+            "Dados gerados muito distantes do original",
+            f"{detalhes}\n\nContinuar mesmo assim?",
+        )
 
 
     def _criar_aba_detector(self, notebook: ttk.Notebook):
@@ -643,6 +672,14 @@ class MainView(TkinterDnD.Tk):
             frame_botoes, text="Detectar", command=self._detectar, state="disabled"
         )
         self.btn_detectar.pack(side=tk.LEFT)
+
+        self.btn_detectar_todas_colunas = ttk.Button(
+            frame_botoes,
+            text="Detectar todas as colunas",
+            command=self._detectar_todas_colunas,
+            state="disabled",
+        )
+        self.btn_detectar_todas_colunas.pack(side=tk.LEFT, padx=(10, 0))
 
         self.btn_testar_dados_gerados_univariado = ttk.Button(
             frame_botoes,
@@ -686,6 +723,11 @@ class MainView(TkinterDnD.Tk):
         self.controller.detectar_dados_gerados(qual)
 
 
+    def _detectar_todas_colunas(self):
+        if self.controller:
+            self.controller.detectar_todas_colunas()
+
+
     def habilitar_detector(self, colunas: list[str]):
         estado = "readonly" if colunas else "disabled"
 
@@ -695,6 +737,7 @@ class MainView(TkinterDnD.Tk):
             self.combo_coluna_detector.current(0)
 
         self.btn_detectar.config(state="normal" if colunas else "disabled")
+        self.btn_detectar_todas_colunas.config(state="normal" if colunas else "disabled")
 
 
     def exibir_resultado_deteccao(self, texto: str):
@@ -739,6 +782,8 @@ class MainView(TkinterDnD.Tk):
             uso_de_ia_texto = self._perguntar_uso_de_ia()
             texto = self.controller.montar_relatorio_completo(texto, uso_de_ia_texto)
 
+        texto = self._anexar_secao_graficos(texto)
+
         caminho = filedialog.asksaveasfilename(
             title="Salvar relatório",
             defaultextension=".txt",
@@ -751,7 +796,29 @@ class MainView(TkinterDnD.Tk):
         with open(caminho, "w", encoding="utf-8") as arquivo:
             arquivo.write(texto)
 
-        messagebox.showinfo("Relatório salvo", f"Relatório salvo em:\n{caminho}")
+        caminho_pdf = os.path.splitext(caminho)[0] + ".pdf"
+        try:
+            relatorio_pdf_service.gerar_relatorio_pdf(caminho_pdf, texto, self.graficos_disponiveis)
+            mensagem = f"Relatório salvo em:\n{caminho}\n\nVersão em PDF (com gráficos) salva em:\n{caminho_pdf}"
+        except OSError:
+            mensagem = f"Relatório salvo em:\n{caminho}\n\n(Não foi possível gerar a versão em PDF com gráficos.)"
+
+        messagebox.showinfo("Relatório salvo", mensagem)
+
+
+    def _anexar_secao_graficos(self, texto: str) -> str:
+        if not self.graficos_disponiveis:
+            return texto
+
+        linhas = ["==== GRÁFICOS GERADOS NESTA SESSÃO ===="]
+        for nome, caminho in self.graficos_disponiveis.items():
+            linhas.append(f"* {nome}: {os.path.abspath(caminho)}")
+        linhas.append(
+            "\n(Anexe as imagens acima ao documento final do trabalho — este "
+            "relatório em texto não embute imagens.)"
+        )
+
+        return f"{texto}\n\n" + "\n".join(linhas)
 
 
     def _perguntar_uso_de_ia(self) -> str:
@@ -764,13 +831,23 @@ class MainView(TkinterDnD.Tk):
 
         ttk.Label(
             janela,
-            text="Como você usou IA neste trabalho? (opcional — pode editar depois no arquivo salvo)",
+            text=(
+                "Como a IA foi usada no DESENVOLVIMENTO desta calculadora (não no uso dela)? "
+                "Edite o texto abaixo conforme o que de fato foi feito — "
+                "você também pode editar depois no arquivo salvo."
+            ),
             wraplength=380,
             justify=tk.LEFT,
         ).pack(anchor=tk.W, padx=10, pady=(10, 5))
 
         texto_widget = tk.Text(janela, height=8, wrap=tk.WORD)
         texto_widget.pack(fill=tk.BOTH, expand=True, padx=10)
+        texto_widget.insert(
+            "1.0",
+            "IA foi utilizada no desenvolvimento desta calculadora para: formular e implementar "
+            "os cálculos estatísticos em código Python; e gerar/ajustar a impressão dos "
+            "relatórios e gráficos produzidos pela aplicação.",
+        )
 
         resultado = {"texto": ""}
 
@@ -800,8 +877,40 @@ class MainView(TkinterDnD.Tk):
         self.pilha_perguntas.append(frame_pergunta)
 
 
+    def _voltar_pergunta(self, frame_atual: ttk.Frame):
+        """Desfaz a pergunta atual e reabilita a anterior, para corrigir uma resposta errada."""
+        if frame_atual not in self.pilha_perguntas:
+            return
+
+        indice = self.pilha_perguntas.index(frame_atual)
+        if indice == 0:
+            return
+
+        self.pilha_perguntas.pop(indice)
+        frame_atual.destroy()
+
+        frame_anterior = self.pilha_perguntas[indice - 1]
+        reativar = getattr(frame_anterior, "reativar_pergunta", None)
+        if reativar:
+            reativar()
+
+
     def _perguntar_colunas_ordinais(self):
         frame = ttk.Frame(self.frame_perguntas)
+
+        ttk.Label(
+            frame,
+            text=(
+                "Dado ordinal é uma categoria com ordem/hierarquia natural entre os níveis, "
+                "mas sem distância numérica definida entre eles "
+                "(ex: escolaridade: Fundamental < Médio < Superior; "
+                "satisfação: Baixa < Média < Alta)."
+            ),
+            wraplength=480,
+            foreground="#555555",
+            font=("Segoe UI", 8, "italic"),
+            justify=tk.LEFT,
+        ).pack(anchor=tk.W, pady=(0, 8))
 
         ttk.Label(
             frame, text="Existe alguma coluna com dados Ordinais?"
@@ -827,6 +936,12 @@ class MainView(TkinterDnD.Tk):
         btn_nao = ttk.Button(frame_botoes, text="Não", command=lambda: responder(False))
         btn_nao.pack(side=tk.LEFT)
 
+        def reativar():
+            btn_sim.config(state=tk.NORMAL)
+            btn_nao.config(state=tk.NORMAL)
+
+        frame.reativar_pergunta = reativar
+
         self._empilhar_pergunta(frame)
 
 
@@ -842,6 +957,9 @@ class MainView(TkinterDnD.Tk):
         entry_colunas = ttk.Entry(frame, width=50)
         entry_colunas.pack(fill=tk.X, pady=(5, 5))
 
+        frame_botoes = ttk.Frame(frame)
+        frame_botoes.pack(anchor=tk.W)
+
         def confirmar():
             lista = self.extrair_nomes_colunas_ordinais(entry_colunas.get())
             if not lista:
@@ -850,13 +968,84 @@ class MainView(TkinterDnD.Tk):
 
             entry_colunas.config(state=tk.DISABLED)
             btn_confirmar.config(state=tk.DISABLED)
+            btn_voltar.config(state=tk.DISABLED)
             self.colunas_ordinais = lista
 
-            if self.controller:
-                self.controller.processar_dados_ordinais(lista)
+            self._perguntar_ordem_categoria_ordinal(lista)
 
-        btn_confirmar = ttk.Button(frame, text="Confirmar", command=confirmar)
-        btn_confirmar.pack(anchor=tk.W)
+        btn_confirmar = ttk.Button(frame_botoes, text="Confirmar", command=confirmar)
+        btn_confirmar.pack(side=tk.LEFT, padx=(0, 5))
+
+        btn_voltar = ttk.Button(frame_botoes, text="Voltar", command=lambda: self._voltar_pergunta(frame))
+        btn_voltar.pack(side=tk.LEFT)
+
+        def reativar():
+            entry_colunas.config(state=tk.NORMAL)
+            btn_confirmar.config(state=tk.NORMAL)
+            btn_voltar.config(state=tk.NORMAL)
+
+        frame.reativar_pergunta = reativar
+
+        self._empilhar_pergunta(frame)
+
+
+    def _perguntar_ordem_categoria_ordinal(
+        self, colunas: list[str], indice: int = 0, ordens: dict[str, list[str]] | None = None
+    ):
+        ordens = {} if ordens is None else ordens
+
+        if indice >= len(colunas):
+            self.ordens_categorias_ordinais = ordens
+            if self.controller:
+                self.controller.processar_dados_ordinais(self.colunas_ordinais, ordens)
+            return
+
+        coluna = colunas[indice]
+        frame = ttk.Frame(self.frame_perguntas)
+
+        ttk.Label(
+            frame,
+            text=(
+                f'Qual a ordem das categorias de "{coluna}", da menor para a maior? '
+                "Informe separado por vírgula, na ordem exata (ex: Baixa, Média, Alta). "
+                "Deixe em branco se a coluna já vier codificada em números."
+            ),
+            wraplength=480,
+            justify=tk.LEFT,
+        ).pack(anchor=tk.W)
+
+        entry_ordem = ttk.Entry(frame, width=50)
+        entry_ordem.pack(fill=tk.X, pady=(5, 5))
+
+        frame_botoes = ttk.Frame(frame)
+        frame_botoes.pack(anchor=tk.W)
+
+        def confirmar():
+            texto = entry_ordem.get().strip()
+            entry_ordem.config(state=tk.DISABLED)
+            btn_confirmar.config(state=tk.DISABLED)
+            btn_voltar.config(state=tk.DISABLED)
+
+            ordem = self.extrair_nomes_colunas_ordinais(texto)
+            if ordem:
+                ordens[coluna] = ordem
+            elif coluna in ordens:
+                del ordens[coluna]
+
+            self._perguntar_ordem_categoria_ordinal(colunas, indice + 1, ordens)
+
+        btn_confirmar = ttk.Button(frame_botoes, text="Confirmar", command=confirmar)
+        btn_confirmar.pack(side=tk.LEFT, padx=(0, 5))
+
+        btn_voltar = ttk.Button(frame_botoes, text="Voltar", command=lambda: self._voltar_pergunta(frame))
+        btn_voltar.pack(side=tk.LEFT)
+
+        def reativar():
+            entry_ordem.config(state=tk.NORMAL)
+            btn_confirmar.config(state=tk.NORMAL)
+            btn_voltar.config(state=tk.NORMAL)
+
+        frame.reativar_pergunta = reativar
 
         self._empilhar_pergunta(frame)
 
@@ -903,20 +1092,6 @@ class MainView(TkinterDnD.Tk):
             text=f"Arquivo selecionado:\n{nome_arquivo}",
             font=("Arial", 10, "bold"),
         )
-
-
-    def processar_entrada_manual(self):
-        if not self.controller:
-            return
-
-        texto_digitado = self.entry_dados.get()
-        if not texto_digitado.strip():
-            messagebox.showwarning(
-                "Aviso", "Por favor, digite os números antes de calcular."
-            )
-            return
-
-        self.controller.processar_entrada_manual(texto_digitado)
 
 
     def processar_entrada_arquivo(self):

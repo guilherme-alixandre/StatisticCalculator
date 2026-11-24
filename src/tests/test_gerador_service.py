@@ -3,8 +3,10 @@ import pytest
 from services.correlacao_service import calcular_correlacao_pearson
 from services.gerador_service import (
     gerar_dados_bivariados_correlacionados,
+    gerar_dados_bivariados_para_atingir_meta,
     gerar_dados_bivariados_preservando_correlacao,
     gerar_dados_bootstrap_jitter,
+    gerar_dados_para_atingir_meta,
     gerar_dados_parametros_informados,
     gerar_dados_preservando_estatisticas,
 )
@@ -61,3 +63,74 @@ def test_gerar_dados_bivariados_preservando_correlacao_aproxima_original():
 
     r_obtido = calcular_correlacao_pearson(x, y)
     assert r_obtido == pytest.approx(1.0, abs=0.05)
+
+
+def test_gerar_dados_para_atingir_meta_coluna_combinada_atinge_exatamente_a_meta():
+    originais = [20.0, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30]
+
+    novos, muito_distorcido = gerar_dados_para_atingir_meta(originais, media_alvo=26, desvio_alvo=3.5, n=5, semente=1)
+
+    combinado = originais + novos
+    media = calcular_media(combinado)
+    desvio = calcular_desvio_da_variancia(calcular_variancia(combinado, media))
+
+    assert len(novos) == 5
+    assert media == pytest.approx(26, abs=1e-6)
+    assert desvio == pytest.approx(3.5, abs=1e-6)
+    assert muito_distorcido is False
+
+
+def test_gerar_dados_para_atingir_meta_muito_distante_marca_distorcido():
+    originais = [20.0, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30]
+
+    _, muito_distorcido = gerar_dados_para_atingir_meta(originais, media_alvo=26, desvio_alvo=10, n=5, semente=1)
+
+    assert muito_distorcido is True
+
+
+def test_gerar_dados_para_atingir_meta_incompativel_lanca_erro():
+    originais = [20.0, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30]
+
+    with pytest.raises(ValueError, match="incompatíveis"):
+        gerar_dados_para_atingir_meta(originais, media_alvo=27, desvio_alvo=4, n=5, semente=1)
+
+
+def test_gerar_dados_para_atingir_meta_exige_pelo_menos_dois_valores_novos():
+    with pytest.raises(ValueError, match="2 valores"):
+        gerar_dados_para_atingir_meta([1.0, 2.0, 3.0], media_alvo=5, desvio_alvo=1, n=1)
+
+
+def test_gerar_dados_bivariados_para_atingir_meta_coluna_combinada_atinge_exatamente_a_meta():
+    x_originais = [20.0, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30]
+    y_originais = [2000.0, 2150, 2180, 2300, 2450, 2500, 2550, 2700, 2900, 2850, 3000]
+
+    x_novos, y_novos, muito_distorcido = gerar_dados_bivariados_para_atingir_meta(
+        x_originais, y_originais, 26, 4, 2550, 350, 0.9, n=10, semente=1
+    )
+
+    x_combinado = x_originais + x_novos
+    y_combinado = y_originais + y_novos
+    media_x = calcular_media(x_combinado)
+    media_y = calcular_media(y_combinado)
+
+    assert media_x == pytest.approx(26, abs=1e-6)
+    assert calcular_desvio_da_variancia(calcular_variancia(x_combinado, media_x)) == pytest.approx(4, abs=1e-6)
+    assert media_y == pytest.approx(2550, abs=1e-6)
+    assert calcular_desvio_da_variancia(calcular_variancia(y_combinado, media_y)) == pytest.approx(350, abs=1e-6)
+    assert calcular_correlacao_pearson(x_combinado, y_combinado) == pytest.approx(0.9, abs=1e-6)
+    assert muito_distorcido is False
+
+
+def test_gerar_dados_bivariados_para_atingir_meta_incompativel_lanca_erro():
+    x_originais = [20.0, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30]
+    y_originais = [2000.0, 2150, 2180, 2300, 2450, 2500, 2550, 2700, 2900, 2850, 3000]
+
+    with pytest.raises(ValueError):
+        gerar_dados_bivariados_para_atingir_meta(
+            x_originais, y_originais, 26, 3.5, 2600, 250, 0.95, n=5, semente=1
+        )
+
+
+def test_gerar_dados_bivariados_para_atingir_meta_exige_pelo_menos_tres_pares():
+    with pytest.raises(ValueError, match="3 pares"):
+        gerar_dados_bivariados_para_atingir_meta([1.0, 2.0, 3.0], [1.0, 2.0, 3.0], 5, 1, 5, 1, 0.5, n=2)

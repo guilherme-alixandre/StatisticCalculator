@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import copy
+import os
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import TYPE_CHECKING
 
 import pandas as pd
@@ -20,10 +23,20 @@ from services import (
     grafico_service,
     separatriz_service,
 )
-from interface.relatorio_metodologia import METODOLOGIA_TEXTOS
+from interface.relatorio_metodologia import (
+    GLOSSARIO_TEXTOS,
+    METODOLOGIA_TEXTOS,
+    TITULOS_METODOLOGIA,
+    montar_bloco_codigo,
+)
 from services.correlacao_model import RegressaoLinearModel
 from services.distribuicao_model import AjusteDistribuicaoModel
-from services.statistic_service import interpretar_assimetria, interpretar_curtose
+from services.statistic_service import (
+    calcular_mediana,
+    calcular_moda,
+    interpretar_assimetria,
+    interpretar_curtose,
+)
 
 if TYPE_CHECKING:
     from interface.main_view import MainView
@@ -40,6 +53,15 @@ NOMES_PLURAL_SEPARATRIZ = {
 }
 
 LIMITE_N_GERADOR = 100_000
+
+# Prévia da base no relatório: limitada em linhas/colunas para não virar um dump gigante
+# quando a base for grande demais para caber de forma legível.
+LINHAS_PREVIEW_BASE = 12
+COLUNAS_PREVIEW_BASE = 8
+
+# Tendências centrais/dispersão/distribuição completas (média, variância, assimetria,
+# curtose, ajuste de distribuição) só fazem sentido em escala intervalar/razão.
+TIPOS_QUANTITATIVOS = (tipoVariavel.DISCRETA, tipoVariavel.CONTINUA, tipoVariavel.BINARIA)
 
 MODO_UNIVARIADO_PARAMETRICO = "Preservar estatísticas (paramétrico)"
 MODO_UNIVARIADO_BOOTSTRAP = "Preservar estatísticas (bootstrap+ruído)"
@@ -62,50 +84,12 @@ class MainPresenter:
     dados_gerados_univariado: list[float] = field(default_factory=list, init=False)
     dados_gerados_bivariado: tuple[list[float], list[float]] = field(default_factory=tuple, init=False)
     analises_realizadas: set[str] = field(default_factory=set, init=False)
-
-
-    def processar_entrada_manual(self, entrada_bruta: str):
-        try:
-            if not entrada_bruta or not isinstance(entrada_bruta, str):
-                raise ValueError("Entrada inválida")
-
-            numeros = [float(x.strip()) for x in entrada_bruta.split(",") if x.strip()]
-
-            if not numeros:
-                raise ValueError("Nenhum número fornecido")
-
-            resultado = self.service.calcular_estatisticas(numeros)
-            tipo = tipoVariavel.DISCRETA if all(n.is_integer() for n in numeros) else tipoVariavel.CONTINUA
-
-            self._topicos_formula_atual = {"estatisticas_descritivas", "frequencias"}
-            self.analises_realizadas.update(self._topicos_formula_atual)
-
-            bloco_separatrizes = self._formatar_bloco_separatrizes(numeros)
-            if bloco_separatrizes:
-                self._topicos_formula_atual.add("separatrizes")
-                self.analises_realizadas.add("separatrizes")
-
-            saida_resultado = (
-                f"Média: {resultado.media:.2f}\n"
-                f"Desvio Padrão: {resultado.desvio_padrao:.2f}\n"
-                f"\n{bloco_separatrizes}"
-                f"\n{self._formatar_bloco_frequencia(numeros, tipo)}"
-                f"\n\n{self._formatar_bloco_formulas_usadas()}"
-            )
-
-            self.view.exibir_resultado(saida_resultado)
-
-            self.dados_numericos = {"Entrada Manual": numeros}
-            self.view.habilitar_consulta_regiao(list(self.dados_numericos.keys()))
-            self.view.habilitar_gerador_univariado(list(self.dados_numericos.keys()))
-            self.view.habilitar_detector(list(self.dados_numericos.keys()))
-
-            fig = grafico_service.gerar_grafico_coluna(pd.Series(numeros), tipo, "Entrada Manual")
-            caminho = grafico_service.salvar_grafico(fig, PASTA_GRAFICOS_PADRAO, "entrada_manual")
-            self.view.exibir_graficos_gerados({"Entrada Manual": caminho})
-
-        except (ValueError, ZeroDivisionError, AttributeError, TypeError):
-            self.view.exibir_resultado("Erro: Digite numeros validos")
+    dados_numericos_originais: dict | None = field(default=None, init=False)
+    data_frame_original: pd.DataFrame | None = field(default=None, init=False)
+    coluna_afetada_gerador_univariado: str | None = field(default=None, init=False)
+    colunas_afetadas_gerador_bivariado: tuple[str, str] | None = field(default=None, init=False)
+    ordens_categorias_ordinais: dict[str, list[str]] = field(default_factory=dict, init=False)
+    nome_arquivo_atual: str | None = field(default=None, init=False)
 
 
     def processar_entrada_arquivo(self, caminho_arquivo: str):
@@ -115,6 +99,7 @@ class MainPresenter:
 
             data_frame = ler_arquivo(caminho_arquivo)
             self.data_frame, self.relatorio_limpeza = limpar_dados(data_frame)
+            self.nome_arquivo_atual = os.path.basename(caminho_arquivo)
 
             self.view.iniciar_perguntas()
 
@@ -122,15 +107,23 @@ class MainPresenter:
             self.view.exibir_resultado("Erro: Não foi possível ler o arquivo")
 
 
-    def processar_dados_ordinais(self, colunas_ordinais: list[str]):
+    def processar_dados_ordinais(
+        self, colunas_ordinais: list[str], ordens_categorias: dict[str, list[str]] | None = None
+    ):
         if self.data_frame is None:
             self.view.exibir_resultado(
                 "Erro: processe um arquivo antes de responder as perguntas"
             )
             return
 
+        self.ordens_categorias_ordinais = ordens_categorias or {}
+
         try:
             self.classificacao_colunas = variable_type(self.data_frame, colunas_ordinais)
+            # Leitura, classificação de tipos, limpeza e o próprio recurso de relatório final
+            # acontecem sempre que um arquivo é processado com sucesso — não são "análises"
+            # opcionais como correlação/gerador/detector, então entram incondicionalmente.
+            self.analises_realizadas.update(("leitura_arquivos", "tipos_variaveis", "limpeza", "relatorio_final"))
             resultado_texto = self._montar_resultado(self.classificacao_colunas)
             self.view.exibir_resultado(resultado_texto)
 
@@ -139,6 +132,16 @@ class MainPresenter:
                 for coluna in self.classificacao_colunas
                 if pd.api.types.is_numeric_dtype(self.data_frame[coluna])
             }
+
+            # Novo dataset processado: o backup original é (re)definido e qualquer
+            # mescla de dados gerados de uma sessão anterior é descartada.
+            self.dados_numericos_originais = copy.deepcopy(self.dados_numericos)
+            self.data_frame_original = self.data_frame.copy(deep=True)
+            self.dados_gerados_univariado = []
+            self.dados_gerados_bivariado = tuple()
+            self.coluna_afetada_gerador_univariado = None
+            self.colunas_afetadas_gerador_bivariado = None
+
             self.view.habilitar_consulta_regiao(list(self.dados_numericos.keys()))
             self.view.habilitar_correlacao(
                 list(self.dados_numericos.keys()) if len(self.dados_numericos) >= 2 else []
@@ -150,8 +153,12 @@ class MainPresenter:
             self.view.habilitar_detector(list(self.dados_numericos.keys()))
 
             caminhos_graficos = grafico_service.gerar_graficos_dataframe(
-                self.data_frame, self.classificacao_colunas, PASTA_GRAFICOS_PADRAO
+                self.data_frame,
+                self.classificacao_colunas,
+                PASTA_GRAFICOS_PADRAO,
+                self.ordens_categorias_ordinais,
             )
+            self.analises_realizadas.add("graficos")
             self.view.exibir_graficos_gerados(caminhos_graficos)
 
         except (ValueError, AttributeError, TypeError, KeyError):
@@ -213,6 +220,7 @@ class MainPresenter:
             caminho = grafico_service.salvar_grafico(
                 fig, PASTA_GRAFICOS_PADRAO, f"dispersao_{coluna_x}_{coluna_y}"
             )
+            self.analises_realizadas.add("graficos")
             self.view.exibir_graficos_gerados({f"{coluna_x} x {coluna_y}": caminho})
 
         except (ValueError, KeyError, TypeError, ZeroDivisionError):
@@ -247,40 +255,57 @@ class MainPresenter:
             if not 1 <= n <= LIMITE_N_GERADOR:
                 raise ValueError("N fora do intervalo permitido")
 
+            if coluna_origem not in self.dados_numericos:
+                raise ValueError("Selecione uma coluna de origem válida")
+
+            originais = self.dados_numericos[coluna_origem]
+            muito_distorcido = False
+
             if modo_texto == MODO_UNIVARIADO_NOVOS_PARAMETROS:
                 media = float(media_texto)
                 desvio = float(desvio_texto)
-                dados = gerador_service.gerar_dados_parametros_informados(n, media, desvio)
+                dados, muito_distorcido = gerador_service.gerar_dados_para_atingir_meta(
+                    originais, media, desvio, n
+                )
+            elif modo_texto == MODO_UNIVARIADO_PARAMETRICO:
+                dados = gerador_service.gerar_dados_preservando_estatisticas(originais, n)
+            elif modo_texto == MODO_UNIVARIADO_BOOTSTRAP:
+                dados = gerador_service.gerar_dados_bootstrap_jitter(originais, n)
             else:
-                if coluna_origem not in self.dados_numericos:
-                    raise ValueError("Selecione uma coluna de origem válida")
+                raise ValueError("Modo inválido")
 
-                originais = self.dados_numericos[coluna_origem]
-                if modo_texto == MODO_UNIVARIADO_PARAMETRICO:
-                    dados = gerador_service.gerar_dados_preservando_estatisticas(originais, n)
-                elif modo_texto == MODO_UNIVARIADO_BOOTSTRAP:
-                    dados = gerador_service.gerar_dados_bootstrap_jitter(originais, n)
-                else:
-                    raise ValueError("Modo inválido")
+            if muito_distorcido and not self.view.confirmar_geracao_distorcida(
+                f'Para a coluna "{coluna_origem}" atingir a média/desvio desejados, os {n} '
+                "valores novos precisam ficar muito distantes da dispersão original dos dados."
+            ):
+                self.view.exibir_resultado_gerador_univariado("Geração cancelada pelo usuário.")
+                return
 
             self.dados_gerados_univariado = dados
-            self.analises_realizadas.add("gerador")
+            self._desfazer_merge_univariado()
+            self._mesclar_dados_univariado(coluna_origem, dados)
+            self._atualizar_combos_apos_merge()
+            self.view.habilitar_remover_gerado_univariado()
+            self.analises_realizadas.add("gerador_univariado")
             resultado = self.service.calcular_estatisticas(dados)
 
             texto = (
-                f"Dados gerados: n={n}\n"
+                f"Dados gerados: n={n} (adicionados à coluna \"{coluna_origem}\")\n"
                 f"Média: {resultado.media:.4f} | Desvio Padrão: {resultado.desvio_padrao:.4f}\n"
                 f"Assimetria: {resultado.assimetria:.4f} | Curtose: {resultado.curtose:.4f}"
             )
-            self.view.exibir_resultado_gerador_univariado(texto, METODOLOGIA_TEXTOS["gerador"])
+            self.view.exibir_resultado_gerador_univariado(texto, METODOLOGIA_TEXTOS["gerador_univariado"])
 
             fig = grafico_service.gerar_grafico_coluna(
                 pd.Series(dados), tipoVariavel.CONTINUA, "Dados Gerados (Univariado)"
             )
             caminho = grafico_service.salvar_grafico(fig, PASTA_GRAFICOS_PADRAO, "gerado_univariado")
+            self.analises_realizadas.add("graficos")
             self.view.exibir_graficos_gerados({"Dados Gerados (Univariado)": caminho})
 
-        except (ValueError, TypeError, KeyError):
+        except ValueError as exc:
+            self.view.exibir_resultado_gerador_univariado(f"Erro: {exc}")
+        except (TypeError, KeyError):
             self.view.exibir_resultado_gerador_univariado("Erro: parâmetros inválidos para geração")
 
 
@@ -297,39 +322,126 @@ class MainPresenter:
             if not 1 <= n <= LIMITE_N_GERADOR:
                 raise ValueError("N fora do intervalo permitido")
 
-            if modo_texto == MODO_BIVARIADO_PRESERVAR:
-                if coluna_x not in self.dados_numericos or coluna_y not in self.dados_numericos:
-                    raise ValueError("Selecione colunas válidas")
+            if coluna_x not in self.dados_numericos or coluna_y not in self.dados_numericos:
+                raise ValueError("Selecione colunas válidas")
+            if coluna_x == coluna_y:
+                raise ValueError("Escolha duas colunas diferentes")
 
-                subconjunto = self.data_frame[[coluna_x, coluna_y]].dropna()
+            subconjunto = self.data_frame[[coluna_x, coluna_y]].dropna()
+            x_originais = subconjunto[coluna_x].tolist()
+            y_originais = subconjunto[coluna_y].tolist()
+            muito_distorcido = False
+
+            if modo_texto == MODO_BIVARIADO_PRESERVAR:
                 x, y = gerador_service.gerar_dados_bivariados_preservando_correlacao(
-                    subconjunto[coluna_x].tolist(), subconjunto[coluna_y].tolist(), n
+                    x_originais, y_originais, n
                 )
             elif modo_texto == MODO_BIVARIADO_NOVOS_PARAMETROS:
-                x, y = gerador_service.gerar_dados_bivariados_correlacionados(
-                    n,
+                x, y, muito_distorcido = gerador_service.gerar_dados_bivariados_para_atingir_meta(
+                    x_originais,
+                    y_originais,
                     float(parametros["media_x"]),
                     float(parametros["desvio_x"]),
                     float(parametros["media_y"]),
                     float(parametros["desvio_y"]),
                     float(parametros["correlacao"]),
+                    n,
                 )
             else:
                 raise ValueError("Modo inválido")
 
+            if muito_distorcido and not self.view.confirmar_geracao_distorcida(
+                f'Para as colunas "{coluna_x}"/"{coluna_y}" atingirem as médias/desvios/correlação '
+                f"desejados, os {n} pares novos precisam ficar muito distantes da dispersão original."
+            ):
+                self.view.exibir_resultado_gerador_bivariado("Geração cancelada pelo usuário.")
+                return
+
             self.dados_gerados_bivariado = (x, y)
-            self.analises_realizadas.add("gerador")
+            self._desfazer_merge_bivariado()
+            self._mesclar_dados_bivariado(coluna_x, coluna_y, x, y)
+            self._atualizar_combos_apos_merge()
+            self.view.habilitar_remover_gerado_bivariado()
+            self.analises_realizadas.add("gerador_bivariado")
             r_obtido = correlacao_service.calcular_correlacao_pearson(x, y)
 
-            texto = f"n={n}\nCorrelação obtida: {r_obtido:.4f}"
-            self.view.exibir_resultado_gerador_bivariado(texto, METODOLOGIA_TEXTOS["gerador"])
+            texto = f'n={n} (adicionados às colunas "{coluna_x}"/"{coluna_y}")\nCorrelação obtida: {r_obtido:.4f}'
+            self.view.exibir_resultado_gerador_bivariado(texto, METODOLOGIA_TEXTOS["gerador_bivariado"])
 
-            fig = grafico_service.gerar_grafico_dispersao(x, y, "X gerado", "Y gerado")
+            fig = grafico_service.gerar_grafico_dispersao(x, y, coluna_x, coluna_y)
             caminho = grafico_service.salvar_grafico(fig, PASTA_GRAFICOS_PADRAO, "gerado_bivariado")
+            self.analises_realizadas.add("graficos")
             self.view.exibir_graficos_gerados({"Dados Gerados (Bivariado)": caminho})
 
-        except (ValueError, TypeError, KeyError):
+        except ValueError as exc:
+            self.view.exibir_resultado_gerador_bivariado(f"Erro: {exc}")
+        except (TypeError, KeyError):
             self.view.exibir_resultado_gerador_bivariado("Erro: parâmetros inválidos para geração")
+
+
+    def _mesclar_dados_univariado(self, coluna_origem: str, dados: list[float]):
+        nova_lista = list(self.dados_numericos[coluna_origem])
+        nova_lista.extend(dados)
+        self.dados_numericos[coluna_origem] = nova_lista
+        self.coluna_afetada_gerador_univariado = coluna_origem
+
+
+    def _desfazer_merge_univariado(self):
+        if self.coluna_afetada_gerador_univariado is None or self.dados_numericos_originais is None:
+            return
+
+        coluna = self.coluna_afetada_gerador_univariado
+        self.dados_numericos[coluna] = list(self.dados_numericos_originais[coluna])
+        self.coluna_afetada_gerador_univariado = None
+
+
+    def _mesclar_dados_bivariado(self, coluna_x: str, coluna_y: str, x: list[float], y: list[float]):
+        self.dados_numericos[coluna_x] = list(self.dados_numericos[coluna_x]) + list(x)
+        self.dados_numericos[coluna_y] = list(self.dados_numericos[coluna_y]) + list(y)
+
+        # O bivariado precisa afetar `data_frame` (além de `dados_numericos`) porque
+        # consultar_correlacao/detectar_coluna usam data_frame[[x, y]].dropna() para
+        # obter pares sincronizados — o univariado nunca lê data_frame, por isso não
+        # precisa desse passo.
+        linhas_novas = pd.DataFrame({coluna_x: x, coluna_y: y})
+        self.data_frame = pd.concat([self.data_frame, linhas_novas], ignore_index=True)
+
+        self.colunas_afetadas_gerador_bivariado = (coluna_x, coluna_y)
+
+
+    def _desfazer_merge_bivariado(self):
+        if self.colunas_afetadas_gerador_bivariado is None or self.dados_numericos_originais is None:
+            return
+
+        coluna_x, coluna_y = self.colunas_afetadas_gerador_bivariado
+        self.dados_numericos[coluna_x] = list(self.dados_numericos_originais[coluna_x])
+        self.dados_numericos[coluna_y] = list(self.dados_numericos_originais[coluna_y])
+        self.data_frame = self.data_frame_original.copy(deep=True)
+
+        self.colunas_afetadas_gerador_bivariado = None
+
+
+    def _atualizar_combos_apos_merge(self):
+        colunas = list(self.dados_numericos.keys())
+        self.view.habilitar_consulta_regiao(colunas)
+        self.view.habilitar_correlacao(colunas if len(colunas) >= 2 else [])
+        self.view.habilitar_gerador_univariado(colunas)
+        self.view.habilitar_gerador_bivariado(colunas if len(colunas) >= 2 else [])
+        self.view.habilitar_detector(colunas)
+
+
+    def remover_dados_gerados_univariado(self):
+        self._desfazer_merge_univariado()
+        self.dados_gerados_univariado = []
+        self._atualizar_combos_apos_merge()
+        self.view.exibir_resultado_gerador_univariado("Dados gerados removidos; dados originais restaurados.")
+
+
+    def remover_dados_gerados_bivariado(self):
+        self._desfazer_merge_bivariado()
+        self.dados_gerados_bivariado = tuple()
+        self._atualizar_combos_apos_merge()
+        self.view.exibir_resultado_gerador_bivariado("Dados gerados removidos; dados originais restaurados.")
 
 
     def detectar_coluna(self, coluna: str, coluna_correlacao_opcional: str | None = None):
@@ -338,11 +450,7 @@ class MainPresenter:
                 raise ValueError("Coluna inválida")
 
             valores = self.dados_numericos[coluna]
-
-            if coluna == "Entrada Manual":
-                tipo = tipoVariavel.DISCRETA if all(float(v).is_integer() for v in valores) else tipoVariavel.CONTINUA
-            else:
-                tipo = self.classificacao_colunas.get(coluna, tipoVariavel.CONTINUA)
+            tipo = self.classificacao_colunas.get(coluna, tipoVariavel.CONTINUA)
 
             par = None
             if (
@@ -360,6 +468,27 @@ class MainPresenter:
 
         except (ValueError, KeyError, TypeError):
             self.view.exibir_resultado_deteccao("Erro: não foi possível analisar a coluna selecionada")
+
+
+    def detectar_todas_colunas(self):
+        try:
+            if not self.dados_numericos:
+                raise ValueError("Nenhuma coluna numérica disponível para detectar")
+
+            linhas = ["==== RESUMO POR COLUNA ===="]
+            for coluna, valores in self.dados_numericos.items():
+                tipo = self.classificacao_colunas.get(coluna, tipoVariavel.CONTINUA)
+                relatorio = detector_service.detectar_dados_artificiais(valores, tipo)
+                linhas.append(
+                    f" {coluna} ({tipo.value}): {relatorio.quantidade_suspeitas} heurística(s) "
+                    f"suspeita(s) — {relatorio.veredito}"
+                )
+
+            self.analises_realizadas.add("detector")
+            self.view.exibir_resultado_deteccao("\n".join(linhas))
+
+        except (ValueError, KeyError, TypeError):
+            self.view.exibir_resultado_deteccao("Erro: não foi possível analisar as colunas")
 
 
     def detectar_dados_gerados(self, qual: str):
@@ -405,19 +534,120 @@ class MainPresenter:
 
 
     def montar_secao_metodologia(self) -> str:
-        return "\n\n".join(
-            METODOLOGIA_TEXTOS[chave] for chave in METODOLOGIA_TEXTOS if chave in self.analises_realizadas
+        blocos = []
+
+        for chave in METODOLOGIA_TEXTOS:
+            if chave not in self.analises_realizadas:
+                continue
+
+            titulo = TITULOS_METODOLOGIA.get(chave, chave)
+            glossario = GLOSSARIO_TEXTOS.get(chave, "")
+            formula = METODOLOGIA_TEXTOS[chave]
+
+            bloco = f"--- {titulo} ---"
+            if glossario:
+                bloco += f"\n\n{glossario}"
+            bloco += f"\n\n[Fórmula/lógica] {formula}"
+
+            codigo = montar_bloco_codigo(chave)
+            if codigo:
+                bloco = f"{bloco}\n\n[Código-fonte das funções usadas]\n\n{codigo}"
+
+            blocos.append(bloco)
+
+        return "\n\n".join(blocos)
+
+
+    def _montar_cabecalho_relatorio(self) -> str:
+        linhas = ["RELATÓRIO DE ANÁLISE ESTATÍSTICA"]
+
+        if self.nome_arquivo_atual:
+            linhas.append(f"Base de dados: {self.nome_arquivo_atual}")
+        if self.data_frame is not None:
+            n_linhas, n_colunas = self.data_frame.shape
+            linhas.append(f"Linhas: {n_linhas} | Colunas: {n_colunas}")
+        linhas.append(f"Gerado em: {datetime.now().strftime('%d/%m/%Y %H:%M')}")
+
+        return "```titulo\n" + "\n".join(linhas) + "\n```"
+
+
+    def _formatar_preview_base(self, data_frame: pd.DataFrame) -> tuple[str, str]:
+        """Retorna (titulo_com_dimensoes, tabela_formatada) para exibir uma prévia da base
+        no relatório — limitada em linhas/colunas para caber de forma legível na página."""
+        total_linhas, total_colunas = data_frame.shape
+        colunas_exibidas = list(data_frame.columns[:COLUNAS_PREVIEW_BASE])
+        preview = data_frame[colunas_exibidas].head(LINHAS_PREVIEW_BASE)
+
+        avisos = []
+        if total_linhas > LINHAS_PREVIEW_BASE:
+            avisos.append(f"{LINHAS_PREVIEW_BASE} de {total_linhas} linhas")
+        if total_colunas > COLUNAS_PREVIEW_BASE:
+            avisos.append(f"{COLUNAS_PREVIEW_BASE} de {total_colunas} colunas")
+
+        titulo = f"{total_linhas} linha(s) × {total_colunas} coluna(s)"
+        if avisos:
+            titulo += f" — exibindo {', '.join(avisos)}"
+
+        return titulo, preview.to_string(index=False)
+
+
+    def _formatar_preview_univariado_gerado(self) -> str:
+        # O gerador univariado só estende a lista de valores de uma coluna (dados_numericos);
+        # ele nunca cria linhas novas em self.data_frame (ver _mesclar_dados_univariado), então
+        # não há uma "base modificada" completa para exibir — só os valores novos em si.
+        coluna = self.coluna_afetada_gerador_univariado
+        valores = self.dados_gerados_univariado
+        amostra = valores[:LINHAS_PREVIEW_BASE]
+
+        aviso = f" (exibindo {len(amostra)} de {len(valores)})" if len(valores) > len(amostra) else ""
+        tabela = "\n".join(f"{valor:.4f}" for valor in amostra)
+
+        return (
+            f'Valores sintéticos gerados para "{coluna}"{aviso} — o gerador univariado só '
+            "estende essa coluna, sem criar linhas completas na base:\n"
+            f"```tabela\n{tabela}\n```"
         )
+
+
+    def montar_secao_bases(self) -> str:
+        if self.data_frame_original is None:
+            return ""
+
+        partes = ["==== BASE DE DADOS ===="]
+
+        titulo_original, tabela_original = self._formatar_preview_base(self.data_frame_original)
+        partes.append(
+            f"Base original (após limpeza automática) — {titulo_original}\n"
+            f"```tabela\n{tabela_original}\n```"
+        )
+
+        if self.dados_gerados_bivariado and self.colunas_afetadas_gerador_bivariado and self.data_frame is not None:
+            x, _ = self.dados_gerados_bivariado
+            coluna_x, coluna_y = self.colunas_afetadas_gerador_bivariado
+            descricao = f'{len(x)} par(es) adicionado(s) a "{coluna_x}"/"{coluna_y}"'
+            titulo_modificada, tabela_modificada = self._formatar_preview_base(self.data_frame)
+            partes.append(
+                f"Base com dados gerados ({descricao}) — {titulo_modificada}\n"
+                f"```tabela\n{tabela_modificada}\n```"
+            )
+        elif self.dados_gerados_univariado and self.coluna_afetada_gerador_univariado:
+            partes.append(self._formatar_preview_univariado_gerado())
+
+        return "\n\n".join(partes)
 
 
     def montar_relatorio_completo(self, texto_resultado_atual: str, uso_de_ia_texto: str = "") -> str:
+        cabecalho = self._montar_cabecalho_relatorio()
+        secao_bases = self.montar_secao_bases()
         secao_metodologia = self.montar_secao_metodologia()
         uso_de_ia = uso_de_ia_texto.strip() or (
-            "[Descreva aqui onde/como ferramentas de IA foram usadas: geração de código, "
-            "revisão, dúvidas conceituais, etc.]"
+            "[Descreva aqui como a IA foi usada no DESENVOLVIMENTO desta calculadora — "
+            "ex.: formulação dos cálculos em código, geração/ajuste dos relatórios e gráficos.]"
         )
 
-        partes = [texto_resultado_atual]
+        partes = [cabecalho, texto_resultado_atual]
+        if secao_bases:
+            partes.append(secao_bases)
         if secao_metodologia:
             partes.append(f"==== METODOLOGIA ====\n{secao_metodologia}")
         partes.append(f"==== USO DE IA NESTE TRABALHO ====\n{uso_de_ia}")
@@ -462,45 +692,141 @@ class MainPresenter:
             return None
 
         partes = [f" Coluna: {coluna} ({tipo.value})"]
+        numerica = pd.api.types.is_numeric_dtype(self.data_frame[coluna])
 
-        if pd.api.types.is_numeric_dtype(self.data_frame[coluna]):
-            resultado = self.service.calcular_estatisticas(valores)
-            self.analises_realizadas.add("estatisticas_descritivas")
-            self._topicos_formula_atual.add("estatisticas_descritivas")
-            modas_str = ", ".join(f"{m:.2f}" for m in resultado.moda)
-
-            partes.append(
-                f"   • Média: {resultado.media:.2f}\n"
-                f"   • Mediana: {resultado.mediana:.2f}\n"
-                f"   • Moda: [{modas_str}]\n"
-                f"   • Variância: {resultado.variancia:.2f}\n"
-                f"   • Desvio Padrão: {resultado.desvio_padrao:.2f}\n"
-                f"   • Amplitude: {resultado.amplitude:.2f}\n"
-                f"   • IQR: {resultado.iqr:.2f}\n"
-                f"   • Coef. Variação: {resultado.coeficiente_variacao:.2f}%\n"
-                f"   • Assimetria: {resultado.assimetria:.2f} "
-                f"({interpretar_assimetria(resultado.assimetria)})\n"
-                f"   • Curtose: {resultado.curtose:.2f} "
-                f"({interpretar_curtose(resultado.curtose)})"
-            )
-            bloco_separatrizes = self._formatar_bloco_separatrizes(valores)
-            if bloco_separatrizes:
-                partes.append(bloco_separatrizes)
-                self.analises_realizadas.add("separatrizes")
-                self._topicos_formula_atual.add("separatrizes")
-
-            ajuste = distribuicao_service.sugerir_distribuicao(valores, tipo)
-            if ajuste is not None:
-                partes.append(self._formatar_bloco_distribuicao(ajuste))
-                if ajuste.aplicavel:
-                    self.analises_realizadas.add("distribuicao")
-                    self._topicos_formula_atual.add("distribuicao")
+        if numerica and tipo in TIPOS_QUANTITATIVOS:
+            partes.append(self._formatar_bloco_quantitativo(valores, tipo))
+        elif numerica and tipo == tipoVariavel.ORDINAL:
+            partes.append(self._formatar_bloco_ordinal(valores))
+        elif tipo == tipoVariavel.ORDINAL and coluna in self.ordens_categorias_ordinais:
+            # Ordinal textual com ordem de categorias informada nas perguntas:
+            # ranqueia pela ordem dada para poder calcular mediana/separatrizes.
+            ordem = self.ordens_categorias_ordinais[coluna]
+            codificados = self._codificar_por_ordem(valores, ordem)
+            if codificados is not None:
+                partes.append(self._formatar_bloco_ordinal(codificados, legenda_ordem=ordem))
+            else:
+                partes.append(self._formatar_bloco_categorico(
+                    valores,
+                    "a ordem de categorias informada não corresponde aos valores encontrados "
+                    "nesta coluna — apenas a moda foi calculada",
+                ))
+        elif tipo == tipoVariavel.ORDINAL:
+            partes.append(self._formatar_bloco_categorico(
+                valores,
+                "mediana e separatrizes exigiriam a ordem das categorias, que não foi informada",
+            ))
+        else:
+            # Nominal, ou binária sem codificação numérica: só a moda é bem definida.
+            partes.append(self._formatar_bloco_categorico(valores))
 
         partes.append(self._formatar_bloco_frequencia(valores, tipo))
         self.analises_realizadas.add("frequencias")
         self._topicos_formula_atual.add("frequencias")
 
         return "\n".join(parte for parte in partes if parte)
+
+
+    def _formatar_bloco_quantitativo(self, valores: list[float], tipo: tipoVariavel) -> str:
+        resultado = self.service.calcular_estatisticas(valores)
+        self.analises_realizadas.update(("tendencias_centrais", "dispersao", "assimetria_curtose"))
+        self._topicos_formula_atual.update(("tendencias_centrais", "dispersao", "assimetria_curtose"))
+        modas_str = ", ".join(f"{m:.2f}" for m in resultado.moda)
+
+        partes = [
+            "   Tendência central:\n"
+            f"   • Média: {resultado.media:.2f}\n"
+            f"   • Mediana: {resultado.mediana:.2f}\n"
+            f"   • Moda: [{modas_str}]\n"
+            "   Dispersão:\n"
+            f"   • Variância: {resultado.variancia:.2f}\n"
+            f"   • Desvio Padrão: {resultado.desvio_padrao:.2f}\n"
+            f"   • Amplitude: {resultado.amplitude:.2f}\n"
+            f"   • IQR (Q3-Q1): {resultado.iqr:.2f}\n"
+            f"   • Coef. Variação: {resultado.coeficiente_variacao:.2f}%\n"
+            "   Forma da distribuição:\n"
+            f"   • Assimetria: {resultado.assimetria:.2f} "
+            f"({interpretar_assimetria(resultado.assimetria)})\n"
+            f"   • Curtose: {resultado.curtose:.2f} "
+            f"({interpretar_curtose(resultado.curtose)})"
+        ]
+
+        bloco_separatrizes = self._formatar_bloco_separatrizes(valores)
+        if bloco_separatrizes:
+            partes.append(bloco_separatrizes)
+            self.analises_realizadas.add("separatrizes")
+            self._topicos_formula_atual.add("separatrizes")
+
+        ajuste = distribuicao_service.sugerir_distribuicao(valores, tipo)
+        if ajuste is not None:
+            partes.append(self._formatar_bloco_distribuicao(ajuste))
+            if ajuste.aplicavel:
+                self.analises_realizadas.add("distribuicao")
+                self._topicos_formula_atual.add("distribuicao")
+
+        return "\n".join(partes)
+
+
+    def _formatar_bloco_ordinal(self, valores: list[float], legenda_ordem: list[str] | None = None) -> str:
+        # Ordinal tem ordem mas não distância numérica definida entre categorias:
+        # mediana/moda/separatrizes fazem sentido; média/variância/assimetria/
+        # curtose/ajuste de distribuição não (exigem escala intervalar/razão).
+        self.analises_realizadas.add("tendencias_centrais")
+        self._topicos_formula_atual.add("tendencias_centrais")
+
+        mediana = calcular_mediana(valores)
+        modas = calcular_moda(valores)
+        cabecalho = ""
+
+        if legenda_ordem is None:
+            mediana_str = f"{mediana:.2f}"
+            modas_str = ", ".join(f"{m:.2f}" for m in modas)
+        else:
+            def rotular(posicao: float) -> str:
+                indice = round(posicao)
+                return legenda_ordem[indice] if 0 <= indice < len(legenda_ordem) else f"{posicao:.2f}"
+
+            legenda = ", ".join(f"{i}={categoria}" for i, categoria in enumerate(legenda_ordem))
+            cabecalho = f"   (categorias codificadas pela ordem informada: {legenda})\n"
+            mediana_str = f"{rotular(mediana)} (posição {mediana:.2f})"
+            modas_str = ", ".join(rotular(m) for m in modas)
+
+        partes = [
+            f"{cabecalho}"
+            f"   • Mediana: {mediana_str}\n"
+            f"   • Moda: [{modas_str}]\n"
+            f"   (ordinal: média, variância e ajuste de distribuição não são calculados "
+            f"— escala sem distância numérica definida entre categorias)"
+        ]
+
+        bloco_separatrizes = self._formatar_bloco_separatrizes(valores)
+        if bloco_separatrizes:
+            partes.append(bloco_separatrizes)
+            self.analises_realizadas.add("separatrizes")
+            self._topicos_formula_atual.add("separatrizes")
+
+        return "\n".join(partes)
+
+
+    def _formatar_bloco_categorico(self, valores: list, aviso: str = "") -> str:
+        self.analises_realizadas.add("tendencias_centrais")
+        self._topicos_formula_atual.add("tendencias_centrais")
+        modas_str = ", ".join(str(m) for m in calcular_moda(valores))
+
+        bloco = f"   • Moda: [{modas_str}]"
+        if aviso:
+            bloco += f"\n   ({aviso})"
+
+        return bloco
+
+
+    @staticmethod
+    def _codificar_por_ordem(valores: list, ordem: list[str]) -> list[float] | None:
+        posicao_por_categoria = {categoria: posicao for posicao, categoria in enumerate(ordem)}
+        try:
+            return [float(posicao_por_categoria[valor]) for valor in valores]
+        except KeyError:
+            return None
 
 
     @staticmethod

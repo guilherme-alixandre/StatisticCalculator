@@ -58,3 +58,34 @@ def test_gerar_graficos_dataframe_ignora_coluna_totalmente_vazia(tmp_path):
     caminhos = gerar_graficos_dataframe(data_frame, classificacao, tmp_path)
 
     assert caminhos == {}
+
+
+def test_gerar_grafico_coluna_ordinal_usa_ordem_informada_no_eixo_x():
+    serie = pd.Series(["Alta", "Baixa", "Média", "Alta", "Baixa"])
+
+    fig = gerar_grafico_coluna(
+        serie, tipoVariavel.ORDINAL, "satisfacao", ordem_categorias=["Baixa", "Média", "Alta"]
+    )
+
+    rotulos = [rotulo.get_text() for rotulo in fig.axes[0].get_xticklabels()]
+    assert rotulos == ["Baixa", "Média", "Alta"]
+
+
+def test_gerar_grafico_coluna_ordinal_sem_ordem_usa_primeira_aparicao():
+    serie = pd.Series(["Alta", "Baixa", "Média"])
+
+    fig = gerar_grafico_coluna(serie, tipoVariavel.ORDINAL, "satisfacao")
+
+    rotulos = [rotulo.get_text() for rotulo in fig.axes[0].get_xticklabels()]
+    assert rotulos == ["Alta", "Baixa", "Média"]
+
+
+def test_gerar_graficos_dataframe_propaga_ordem_das_categorias_ordinais(tmp_path):
+    data_frame = pd.DataFrame({"satisfacao": ["Alta", "Baixa", "Média", "Alta", "Baixa"]})
+    classificacao = {"satisfacao": tipoVariavel.ORDINAL}
+
+    caminhos = gerar_graficos_dataframe(
+        data_frame, classificacao, tmp_path, {"satisfacao": ["Baixa", "Média", "Alta"]}
+    )
+
+    assert Path(caminhos["satisfacao"]).exists()
