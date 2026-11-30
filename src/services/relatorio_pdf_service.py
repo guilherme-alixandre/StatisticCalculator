@@ -1,3 +1,5 @@
+# Converte o texto do relatório final (com blocos ```python/```tabela/```titulo) em um PDF
+# visual paginado: capa, prosa com cabeçalhos destacados, código-fonte, tabelas e gráficos.
 import textwrap
 from pathlib import Path
 
@@ -131,6 +133,7 @@ def _adicionar_pagina_capa(pdf: PdfPages, linhas: list[str]) -> None:
 
 
 def _eh_cabecalho_secao(linha: str) -> bool:
+    """Reconhece uma linha no formato "==== TÍTULO ====" usada para marcar seções do relatório."""
     texto = linha.strip()
     return len(texto) > 8 and texto.startswith("====") and texto.endswith("====")
 
@@ -150,6 +153,7 @@ def _preparar_linhas_prosa(linhas_originais: list[str]) -> list[tuple[str, bool]
 
 
 def _adicionar_paginas_prosa(pdf: PdfPages, linhas_originais: list[str]) -> None:
+    """Divide as linhas de prosa em páginas, respeitando um peso máximo por página (cabeçalhos pesam mais)."""
     itens = _preparar_linhas_prosa(linhas_originais)
     peso_maximo_por_pagina = (TOPO_CONTEUDO - RODAPE_CONTEUDO) / ALTURA_LINHA_PROSA
 
@@ -170,6 +174,7 @@ def _adicionar_paginas_prosa(pdf: PdfPages, linhas_originais: list[str]) -> None
 
 
 def _renderizar_pagina_prosa(pdf: PdfPages, itens: list[tuple[str, bool]]) -> None:
+    """Desenha uma única página de texto corrido, destacando cabeçalhos de seção com linha divisória."""
     fig = plt.figure(figsize=(LARGURA_PAGINA_POL, ALTURA_PAGINA_POL))
     fig.patch.set_facecolor("white")
     ax = fig.add_axes((0, 0, 1, 1))
@@ -201,6 +206,7 @@ def _renderizar_pagina_prosa(pdf: PdfPages, itens: list[tuple[str, bool]]) -> No
 
 
 def _adicionar_paginas_codigo(pdf: PdfPages, titulo: str, linhas: list[str]) -> None:
+    """Renderiza um bloco de código-fonte em uma ou mais páginas (fonte monoespaçada, fundo destacado)."""
     for inicio in range(0, len(linhas) or 1, LINHAS_CODIGO_POR_PAGINA):
         bloco = linhas[inicio:inicio + LINHAS_CODIGO_POR_PAGINA]
         continuacao = " (continuação)" if inicio > 0 else ""
@@ -255,6 +261,7 @@ def _adicionar_paginas_tabela(pdf: PdfPages, titulo: str, linhas: list[str]) -> 
 
 
 def _adicionar_paginas_graficos(pdf: PdfPages, graficos: dict[str, str]) -> None:
+    """Adiciona uma página por gráfico .png gerado na sessão, ignorando os que não existem/falham ao abrir."""
     for nome, caminho in graficos.items():
         if not Path(caminho).exists():
             continue

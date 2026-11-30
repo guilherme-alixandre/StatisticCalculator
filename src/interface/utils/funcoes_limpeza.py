@@ -1,7 +1,11 @@
+# Limpeza automática aplicada a toda base logo após a leitura, antes de qualquer
+# cálculo: remove duplicados, preenche valores faltantes e ajusta outliers.
 import pandas as pd
 
 
 def limpar_dados(data_frame: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
+    """Executa as três etapas de limpeza em sequência e devolve o DataFrame limpo
+    junto com um relatório (contagens de cada ajuste feito)."""
     relatorio = {}
 
     df_limpo = remover_duplicados(data_frame, relatorio)
@@ -12,6 +16,7 @@ def limpar_dados(data_frame: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
 
 
 def remover_duplicados(data_frame: pd.DataFrame, relatorio: dict) -> pd.DataFrame:
+    """Remove linhas inteiramente duplicadas e registra quantas foram removidas."""
     linhas_antes = len(data_frame)
     df_sem_duplicados = data_frame.drop_duplicates()
 
@@ -20,6 +25,8 @@ def remover_duplicados(data_frame: pd.DataFrame, relatorio: dict) -> pd.DataFram
 
 
 def tratar_valores_faltantes(data_frame: pd.DataFrame, relatorio: dict) -> pd.DataFrame:
+    """Preenche valores faltantes: mediana para colunas numéricas, moda (ou
+    "Desconhecido" se não houver moda) para colunas categóricas."""
     df = data_frame.copy()
     total_faltantes = int(df.isnull().to_numpy().sum())
 
@@ -40,6 +47,8 @@ def tratar_valores_faltantes(data_frame: pd.DataFrame, relatorio: dict) -> pd.Da
 
 
 def tratar_valores_fora_de_faixa(data_frame: pd.DataFrame, relatorio: dict) -> pd.DataFrame:
+    """Ajusta (clip) outliers de colunas numéricas para os limites da regra do IQR
+    (Q1-1,5·IQR e Q3+1,5·IQR), em vez de removê-los."""
     df = data_frame.copy()
     colunas_numericas = df.select_dtypes(include="number").columns
     total_ajustados = 0

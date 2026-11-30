@@ -5,9 +5,12 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import pandas as pd
 
+# Escolha automática do tipo de gráfico conforme o tipoVariavel da coluna, com um estilo
+# visual consistente entre todos os gráficos, e salvamento em .png.
 from interface.variaveis.variables_enum import tipoVariavel
 from services.correlacao_model import RegressaoLinearModel
 
+# Paleta de cores usada em todos os gráficos para manter um visual consistente.
 COR_SERIE = "#2a78d6"
 COR_GRADE = "#e1e0d9"
 COR_EIXO = "#c3c2b7"
@@ -47,6 +50,7 @@ def gerar_grafico_coluna(
 
 
 def _estilizar_eixos(fig, ax):
+    """Aplica o estilo visual padrão (cores, grade, bordas) a um gráfico matplotlib."""
     fig.patch.set_facecolor(COR_SUPERFICIE)
     ax.set_facecolor(COR_SUPERFICIE)
     ax.spines["top"].set_visible(False)
@@ -59,6 +63,7 @@ def _estilizar_eixos(fig, ax):
 
 
 def _grafico_histograma(dados: pd.Series, coluna: str):
+    """Histograma para variável contínua, com número de classes entre 5 e 30 pela regra √n."""
     fig, ax = plt.subplots(figsize=(7, 4.5))
     _estilizar_eixos(fig, ax)
 
@@ -74,6 +79,7 @@ def _grafico_histograma(dados: pd.Series, coluna: str):
 
 
 def _grafico_barras(contagem: pd.Series, coluna: str, ordenar_eixo_x: bool):
+    """Gráfico de barras de uma contagem já pronta (ordenada ou não, conforme o chamador decidiu)."""
     fig, ax = plt.subplots(figsize=(7, 4.5))
     _estilizar_eixos(fig, ax)
 
@@ -124,6 +130,7 @@ def gerar_grafico_dispersao(
 
 
 def salvar_grafico(fig, pasta_saida: str | Path, nome_arquivo: str) -> str:
+    """Salva a figura em .png na pasta indicada (criando-a se necessário) e fecha a figura."""
     pasta = Path(pasta_saida)
     pasta.mkdir(parents=True, exist_ok=True)
 
@@ -140,6 +147,7 @@ def gerar_graficos_dataframe(
     pasta_saida: str | Path,
     ordens_categorias_ordinais: dict[str, list[str]] | None = None,
 ) -> dict[str, str]:
+    """Gera e salva um gráfico por coluna do DataFrame, devolvendo {coluna: caminho_do_png}."""
     ordens_categorias_ordinais = ordens_categorias_ordinais or {}
     caminhos_gerados = {}
 
@@ -156,5 +164,6 @@ def gerar_graficos_dataframe(
 
 
 def _slug(texto: str) -> str:
+    """Converte o nome de uma coluna em um nome de arquivo seguro (só alfanumérico e "_")."""
     seguro = "".join(caractere if caractere.isalnum() else "_" for caractere in str(texto))
     return seguro.strip("_").lower() or "coluna"

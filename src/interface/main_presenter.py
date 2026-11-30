@@ -41,6 +41,11 @@ from services.statistic_service import (
 if TYPE_CHECKING:
     from interface.main_view import MainView
 
+# O Presenter (padrão MVP): recebe eventos da MainView, orquestra leitura/limpeza do
+# arquivo, classificação de colunas, chamadas aos services/* para cálculo, formatação
+# do texto de resultado e montagem do relatório final. Não desenha nenhuma tela — isso
+# é responsabilidade exclusiva de MainView.
+
 PASTA_GRAFICOS_PADRAO = "graficos_gerados"
 
 # Colunas com poucos valores distintos: uma tabela de frequência faz sentido.
@@ -51,6 +56,12 @@ NOMES_PLURAL_SEPARATRIZ = {
     TipoSeparatriz.DECIL: "Decis",
     TipoSeparatriz.PERCENTIL: "Percentis",
 }
+
+DECLARACAO_USO_DE_IA = (
+    "IA foi utilizada no desenvolvimento desta calculadora para: formular e implementar "
+    "os cálculos estatísticos em código Python; e gerar/ajustar a impressão dos "
+    "relatórios e gráficos produzidos pela aplicação."
+)
 
 LIMITE_N_GERADOR = 100_000
 
@@ -73,6 +84,10 @@ MODO_BIVARIADO_NOVOS_PARAMETROS = "Novos parâmetros"
 
 @dataclass
 class MainPresenter:
+    """Estado e lógica de aplicação de uma sessão: a base lida, as colunas classificadas,
+    o modelo de regressão/geradores atuais e quais análises já foram realizadas (usado
+    para decidir o que entra na seção de metodologia do relatório)."""
+
     view: MainView
     service: CalculadoraProtocol
     relatorio_limpeza: dict | None = None
@@ -93,6 +108,8 @@ class MainPresenter:
 
 
     def processar_entrada_arquivo(self, caminho_arquivo: str):
+        """Lê e limpa o arquivo selecionado pelo usuário e, se tudo der certo, manda a
+        View abrir o fluxo de perguntas (colunas ordinais) antes de calcular qualquer coisa."""
         try:
             if not caminho_arquivo or not isinstance(caminho_arquivo, str):
                 raise ValueError("Caminho de arquivo inválido")
@@ -110,6 +127,9 @@ class MainPresenter:
     def processar_dados_ordinais(
         self, colunas_ordinais: list[str], ordens_categorias: dict[str, list[str]] | None = None
     ):
+        """Chamado após o fluxo de perguntas da View responder quais colunas são ordinais
+        (e em que ordem). Classifica todas as colunas, calcula e exibe o resultado inicial,
+        reinicia o estado de dados gerados da sessão anterior e libera as demais abas."""
         if self.data_frame is None:
             self.view.exibir_resultado(
                 "Erro: processe um arquivo antes de responder as perguntas"
@@ -166,6 +186,8 @@ class MainPresenter:
 
 
     def consultar_regiao_valor(self, coluna: str, tipo_texto: str, valor_texto: str):
+        """Aba "Separatrizes": localiza em qual quartil/decil/percentil um valor informado
+        pelo usuário se encaixa, dentro de uma coluna numérica já processada."""
         try:
             if coluna not in self.dados_numericos:
                 raise ValueError("Coluna inválida")
@@ -192,6 +214,8 @@ class MainPresenter:
 
 
     def consultar_correlacao(self, coluna_x: str, coluna_y: str):
+        """Aba "Correlação": calcula Pearson e regressão linear entre duas colunas, guarda
+        o modelo resultante (para prever_valor_y) e gera o gráfico de dispersão com a reta."""
         try:
             if coluna_x not in self.dados_numericos or coluna_y not in self.dados_numericos:
                 raise ValueError("Colunas inválidas")
@@ -228,6 +252,8 @@ class MainPresenter:
 
 
     def prever_valor_y(self, valor_x_texto: str):
+        """Aplica a equação da reta do último modelo de regressão calculado (consultar_correlacao)
+        a um novo valor de X informado pelo usuário."""
         try:
             if self.modelo_regressao_atual is None:
                 raise ValueError("Calcule a correlação antes de prever um valor")
@@ -250,6 +276,9 @@ class MainPresenter:
         media_texto: str | None = None,
         desvio_texto: str | None = None,
     ):
+        """Aba "Geradores" (univariado): gera `n` valores sintéticos para `coluna_origem`
+        no modo escolhido (paramétrico, bootstrap+ruído, ou mirando uma nova média/desvio
+        para a coluna combinada) e, se aceito, mescla os dados gerados na coluna."""
         try:
             n = int(n_texto)
             if not 1 <= n <= LIMITE_N_GERADOR:
@@ -317,6 +346,9 @@ class MainPresenter:
         modo_texto: str,
         parametros: dict,
     ):
+        """Aba "Geradores" (bivariado): gera `n` pares sintéticos para `coluna_x`/`coluna_y`,
+        preservando a correlação original ou mirando novos parâmetros (médias, desvios e
+        correlação-alvo) para as colunas combinadas, e mescla os pares gerados no DataFrame."""
         try:
             n = int(n_texto)
             if not 1 <= n <= LIMITE_N_GERADOR:
@@ -380,6 +412,8 @@ class MainPresenter:
 
 
     def _mesclar_dados_univariado(self, coluna_origem: str, dados: list[float]):
+        # Soma os valores gerados à lista de dados_numericos da coluna de origem (nunca
+        # cria coluna nova); guarda qual coluna foi afetada para poder desfazer depois.
         nova_lista = list(self.dados_numericos[coluna_origem])
         nova_lista.extend(dados)
         self.dados_numericos[coluna_origem] = nova_lista
@@ -387,6 +421,8 @@ class MainPresenter:
 
 
     def _desfazer_merge_univariado(self):
+        # Restaura dados_numericos da coluna afetada a partir do backup original — chamado
+        # antes de uma nova geração (para não acumular gerações antigas) e ao remover dados.
         if self.coluna_afetada_gerador_univariado is None or self.dados_numericos_originais is None:
             return
 
@@ -396,6 +432,7 @@ class MainPresenter:
 
 
     def _mesclar_dados_bivariado(self, coluna_x: str, coluna_y: str, x: list[float], y: list[float]):
+        # Soma os pares gerados a dados_numericos de ambas as colunas e também a self.data_frame.
         self.dados_numericos[coluna_x] = list(self.dados_numericos[coluna_x]) + list(x)
         self.dados_numericos[coluna_y] = list(self.dados_numericos[coluna_y]) + list(y)
 
@@ -410,6 +447,8 @@ class MainPresenter:
 
 
     def _desfazer_merge_bivariado(self):
+        # Restaura dados_numericos e data_frame das colunas afetadas a partir dos backups
+        # originais — mesmo papel de _desfazer_merge_univariado, mas para o par X/Y.
         if self.colunas_afetadas_gerador_bivariado is None or self.dados_numericos_originais is None:
             return
 
@@ -422,6 +461,8 @@ class MainPresenter:
 
 
     def _atualizar_combos_apos_merge(self):
+        # Reenvia a lista atual de colunas numéricas para a View, para os combos de
+        # todas as abas refletirem o tamanho novo das colunas após gerar/remover dados.
         colunas = list(self.dados_numericos.keys())
         self.view.habilitar_consulta_regiao(colunas)
         self.view.habilitar_correlacao(colunas if len(colunas) >= 2 else [])
@@ -431,6 +472,8 @@ class MainPresenter:
 
 
     def remover_dados_gerados_univariado(self):
+        """Botão "Remover dados gerados" (univariado): descarta os valores sintéticos
+        e restaura a coluna afetada ao estado original."""
         self._desfazer_merge_univariado()
         self.dados_gerados_univariado = []
         self._atualizar_combos_apos_merge()
@@ -438,6 +481,8 @@ class MainPresenter:
 
 
     def remover_dados_gerados_bivariado(self):
+        """Botão "Remover dados gerados" (bivariado): descarta os pares sintéticos
+        e restaura as colunas afetadas ao estado original."""
         self._desfazer_merge_bivariado()
         self.dados_gerados_bivariado = tuple()
         self._atualizar_combos_apos_merge()
@@ -445,6 +490,8 @@ class MainPresenter:
 
 
     def detectar_coluna(self, coluna: str, coluna_correlacao_opcional: str | None = None):
+        """Aba "Detector": roda as heurísticas de dados artificiais em `coluna`; se uma
+        segunda coluna for informada, inclui também a heurística de correlação exata."""
         try:
             if coluna not in self.dados_numericos:
                 raise ValueError("Coluna inválida")
@@ -471,6 +518,8 @@ class MainPresenter:
 
 
     def detectar_todas_colunas(self):
+        """Botão "Detectar todas as colunas": roda o detector em cada coluna numérica e
+        resume o veredito de todas em uma única listagem."""
         try:
             if not self.dados_numericos:
                 raise ValueError("Nenhuma coluna numérica disponível para detectar")
@@ -492,6 +541,8 @@ class MainPresenter:
 
 
     def detectar_dados_gerados(self, qual: str):
+        """Botões "Testar dados gerados": roda o detector só sobre os valores sintéticos
+        da última geração (`qual` = "univariado" ou "bivariado"), não sobre a coluna toda."""
         try:
             if qual == "univariado":
                 valores = self.dados_gerados_univariado
@@ -518,6 +569,8 @@ class MainPresenter:
 
     @staticmethod
     def _formatar_relatorio_deteccao(relatorio) -> str:
+        """Formata um RelatorioDeteccaoModel em texto: uma linha [SUSPEITO]/[OK] por
+        heurística, seguida do veredito final e da fórmula/lógica do detector."""
         linhas = []
 
         for h in relatorio.heuristicas:
@@ -534,6 +587,9 @@ class MainPresenter:
 
 
     def montar_secao_metodologia(self) -> str:
+        """Monta a seção "METODOLOGIA" do relatório: um bloco (título + glossário +
+        fórmula/lógica + código-fonte) para cada tópico que de fato foi usado nesta
+        sessão (`self.analises_realizadas`) — tópicos não usados não aparecem."""
         blocos = []
 
         for chave in METODOLOGIA_TEXTOS:
@@ -559,6 +615,8 @@ class MainPresenter:
 
 
     def _montar_cabecalho_relatorio(self) -> str:
+        # Bloco ```titulo (ver relatorio_pdf_service): primeira linha vira o título da
+        # capa do PDF, as demais vão como metadados (arquivo, dimensões, data/hora).
         linhas = ["RELATÓRIO DE ANÁLISE ESTATÍSTICA"]
 
         if self.nome_arquivo_atual:
@@ -610,6 +668,8 @@ class MainPresenter:
 
 
     def montar_secao_bases(self) -> str:
+        """Monta a seção "BASE DE DADOS" do relatório: prévia da base original (já limpa)
+        e, se algum gerador foi usado na sessão, também uma prévia dos dados sintéticos."""
         if self.data_frame_original is None:
             return ""
 
@@ -636,26 +696,28 @@ class MainPresenter:
         return "\n\n".join(partes)
 
 
-    def montar_relatorio_completo(self, texto_resultado_atual: str, uso_de_ia_texto: str = "") -> str:
+    def montar_relatorio_completo(self, texto_resultado_atual: str) -> str:
+        """Chamado pela View ao clicar em "Salvar relatório": junta cabeçalho, o texto
+        de resultado já exibido na tela, a prévia das bases, a metodologia das análises
+        realizadas e a declaração fixa de uso de IA em um único texto exportável."""
         cabecalho = self._montar_cabecalho_relatorio()
         secao_bases = self.montar_secao_bases()
         secao_metodologia = self.montar_secao_metodologia()
-        uso_de_ia = uso_de_ia_texto.strip() or (
-            "[Descreva aqui como a IA foi usada no DESENVOLVIMENTO desta calculadora — "
-            "ex.: formulação dos cálculos em código, geração/ajuste dos relatórios e gráficos.]"
-        )
 
         partes = [cabecalho, texto_resultado_atual]
         if secao_bases:
             partes.append(secao_bases)
         if secao_metodologia:
             partes.append(f"==== METODOLOGIA ====\n{secao_metodologia}")
-        partes.append(f"==== USO DE IA NESTE TRABALHO ====\n{uso_de_ia}")
+        partes.append(f"==== USO DE IA NESTE TRABALHO ====\n{DECLARACAO_USO_DE_IA}")
 
         return "\n\n".join(partes)
 
 
     def _montar_resultado(self, classificacao_colunas: dict) -> str:
+        """Monta o texto exibido no painel "Resultado" logo após processar o arquivo:
+        um bloco por coluna, o relatório da limpeza automática e as fórmulas/lógica
+        dos cálculos usados nesta passada (consultado por `_formatar_bloco_formulas_usadas`)."""
         self._topicos_formula_atual = set()
         linhas_resultado = []
 
@@ -677,6 +739,8 @@ class MainPresenter:
 
 
     def _formatar_bloco_formulas_usadas(self) -> str:
+        # Mostra, junto do resultado na tela (antes de salvar o relatório), as fórmulas dos
+        # tópicos tocados nesta chamada de _montar_resultado (self._topicos_formula_atual).
         topicos = getattr(self, "_topicos_formula_atual", set())
         textos = [METODOLOGIA_TEXTOS[chave] for chave in METODOLOGIA_TEXTOS if chave in topicos]
 
@@ -687,6 +751,10 @@ class MainPresenter:
 
 
     def _montar_bloco_coluna(self, coluna: str, tipo: tipoVariavel) -> str | None:
+        # Decide qual conjunto de estatísticas calcular para a coluna de acordo com o
+        # tipoVariavel: quantitativa, ordinal numérica, ordinal textual (com/sem ordem
+        # informada) ou nominal/binária — cada caminho tem um nível diferente de cálculo
+        # bem definido para a escala de medida da coluna.
         valores = self.data_frame[coluna].dropna().tolist()
         if not valores:
             return None
@@ -728,6 +796,8 @@ class MainPresenter:
 
 
     def _formatar_bloco_quantitativo(self, valores: list[float], tipo: tipoVariavel) -> str:
+        # Coluna quantitativa (ou binária): calcula tendência central, dispersão, forma da
+        # distribuição, separatrizes e sugere um ajuste de distribuição teórica.
         resultado = self.service.calcular_estatisticas(valores)
         self.analises_realizadas.update(("tendencias_centrais", "dispersao", "assimetria_curtose"))
         self._topicos_formula_atual.update(("tendencias_centrais", "dispersao", "assimetria_curtose"))
@@ -809,6 +879,8 @@ class MainPresenter:
 
 
     def _formatar_bloco_categorico(self, valores: list, aviso: str = "") -> str:
+        # Nominal, ou ordinal sem ordem numérica utilizável: só a moda é bem definida
+        # (sem ordem entre categorias não há como calcular mediana/separatrizes).
         self.analises_realizadas.add("tendencias_centrais")
         self._topicos_formula_atual.add("tendencias_centrais")
         modas_str = ", ".join(str(m) for m in calcular_moda(valores))
@@ -822,6 +894,9 @@ class MainPresenter:
 
     @staticmethod
     def _codificar_por_ordem(valores: list, ordem: list[str]) -> list[float] | None:
+        """Converte categorias textuais em posições numéricas (0, 1, 2...) segundo `ordem`,
+        para permitir calcular mediana/separatrizes; devolve None se algum valor não
+        constar em `ordem` (ordem informada não corresponde aos dados)."""
         posicao_por_categoria = {categoria: posicao for posicao, categoria in enumerate(ordem)}
         try:
             return [float(posicao_por_categoria[valor]) for valor in valores]
@@ -831,6 +906,8 @@ class MainPresenter:
 
     @staticmethod
     def _formatar_bloco_separatrizes(valores: list[float]) -> str:
+        """Formata quartis e decis (quando houver dados suficientes) em texto; percentis
+        não são listados aqui — ficam disponíveis por consulta na aba "Separatrizes"."""
         linhas = ["   Separatrizes:"]
 
         for tipo in (TipoSeparatriz.QUARTIL, TipoSeparatriz.DECIL):
@@ -850,6 +927,8 @@ class MainPresenter:
 
     @staticmethod
     def _formatar_bloco_distribuicao(ajuste: AjusteDistribuicaoModel) -> str:
+        """Formata o resultado de distribuicao_service.sugerir_distribuicao em texto:
+        motivo de não-aplicabilidade, ou distribuição/parâmetros/fórmula/erro de ajuste."""
         if not ajuste.aplicavel:
             return f"   Distribuição ajustada: não aplicável ({ajuste.motivo})"
 
@@ -864,6 +943,8 @@ class MainPresenter:
 
     @staticmethod
     def _formatar_bloco_frequencia(valores: list, tipo: tipoVariavel) -> str:
+        """Formata a tabela de frequência (absoluta/relativa/acumulada) de uma coluna;
+        omite a tabela se houver valores distintos demais para caber de forma legível."""
         if tipo != tipoVariavel.CONTINUA and len(set(valores)) > LIMITE_VALORES_DISTINTOS_PARA_FREQUENCIA:
             return "   Distribuição de frequência: muitos valores distintos, tabela omitida"
 
@@ -881,6 +962,8 @@ class MainPresenter:
 
 
     def _montar_bloco_relatorio_limpeza(self) -> str:
+        # Resume as contagens produzidas por funcoes_limpeza.limpar_dados (duplicados,
+        # nulos preenchidos, outliers ajustados) para o texto exibido na tela.
         relatorio = self.relatorio_limpeza or {}
 
         return (

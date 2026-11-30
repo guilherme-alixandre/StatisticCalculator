@@ -1,3 +1,5 @@
+# Ajuste de distribuição Normal e Binomial pelo método dos momentos (sem testes de aderência
+# formais) e escolha automática de qual ajustar conforme o tipo da variável.
 import math
 
 from interface.variaveis.distribuicao_enum import TipoDistribuicao
@@ -12,12 +14,14 @@ LIMITE_VALORES_DISTINTOS_FALLBACK_NORMAL = 10
 
 
 def _normal_cdf(x: float, mu: float, sigma: float) -> float:
+    """Função de distribuição acumulada da Normal(mu, sigma) em x."""
     if sigma == 0:
         return 1.0 if x >= mu else 0.0
     return 0.5 * (1 + math.erf((x - mu) / (sigma * math.sqrt(2))))
 
 
 def _erro_medio_absoluto_normal(valores: list[float], mu: float, sigma: float) -> float:
+    """Compara, classe a classe, a frequência observada com a área teórica da Normal ajustada."""
     if sigma == 0:
         return 0.0
 
@@ -31,6 +35,7 @@ def _erro_medio_absoluto_normal(valores: list[float], mu: float, sigma: float) -
 
 
 def ajustar_normal(valores: list[float]) -> AjusteDistribuicaoModel:
+    """Ajusta uma Normal(media, desvio) aos dados pelo método dos momentos."""
     if len(valores) < N_MINIMO_AJUSTE_NORMAL:
         return AjusteDistribuicaoModel(
             distribuicao=TipoDistribuicao.NORMAL,
@@ -57,6 +62,7 @@ def ajustar_normal(valores: list[float]) -> AjusteDistribuicaoModel:
 
 
 def estimar_binomial_por_momentos(valores: list[float]) -> tuple[int, float] | None:
+    """Estima n e p da Binomial a partir de média/variância; None se a estimativa não for plausível."""
     media = calcular_media(valores)
     if media == 0:
         return None
@@ -74,6 +80,7 @@ def estimar_binomial_por_momentos(valores: list[float]) -> tuple[int, float] | N
 
 
 def binomial_aplicavel(valores: list[float]) -> bool:
+    """Confere os pré-requisitos de uma Binomial: inteiros não-negativos, subdispersos (variância < média)."""
     if len(valores) < N_MINIMO_AJUSTE_BINOMIAL:
         return False
     if any(v < 0 or v != int(v) for v in valores):
@@ -88,6 +95,7 @@ def binomial_aplicavel(valores: list[float]) -> bool:
 
 
 def _erro_medio_absoluto_binomial(valores: list[float], n_hat: int, p_hat: float) -> float:
+    """Compara, valor a valor, a frequência observada com a probabilidade teórica da Binomial ajustada."""
     frequencia_absoluta = frequency_service.calcular_frequencia_absoluta(valores)
     total = len(valores)
 
@@ -101,6 +109,7 @@ def _erro_medio_absoluto_binomial(valores: list[float], n_hat: int, p_hat: float
 
 
 def ajustar_binomial(valores: list[float]) -> AjusteDistribuicaoModel:
+    """Ajusta uma Binomial(n, p) aos dados pelo método dos momentos, se aplicável."""
     if not binomial_aplicavel(valores):
         return AjusteDistribuicaoModel(
             distribuicao=TipoDistribuicao.BINOMIAL,
@@ -126,6 +135,7 @@ def ajustar_binomial(valores: list[float]) -> AjusteDistribuicaoModel:
 
 
 def sugerir_distribuicao(valores: list[float], tipo: tipoVariavel) -> AjusteDistribuicaoModel | None:
+    """Escolhe automaticamente qual distribuição ajustar (Normal/Binomial) conforme o tipo da variável."""
     if tipo not in (tipoVariavel.DISCRETA, tipoVariavel.CONTINUA):
         return None
 

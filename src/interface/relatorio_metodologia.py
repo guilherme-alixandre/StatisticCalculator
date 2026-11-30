@@ -1,3 +1,7 @@
+# Dados estáticos (não é lógica de cálculo) usados por main_presenter.py para montar a
+# seção de metodologia do relatório final: título, explicação em linguagem simples e
+# fórmula/lógica de cada um dos 15 tópicos do enunciado do trabalho, mais a extração do
+# código-fonte real das funções que implementam cada tópico.
 import inspect
 from typing import Callable
 
@@ -36,6 +40,8 @@ TITULOS_METODOLOGIA: dict[str, str] = {
     "relatorio_final": "Final 7) Relatório Final",
 }
 
+# Explicação de cada tópico em linguagem simples (sem jargão técnico), exibida antes da
+# fórmula/lógica na seção de metodologia do relatório.
 GLOSSARIO_TEXTOS: dict[str, str] = {
     "leitura_arquivos": (
         "O programa aceita o arquivo em diferentes formatos (TXT, CSV, TSV, XLSX, JSON) e, por "
@@ -145,6 +151,8 @@ GLOSSARIO_TEXTOS: dict[str, str] = {
     ),
 }
 
+# Fórmula/lógica técnica de cada tópico (o que o código de fato faz, com fórmulas),
+# exibida depois do glossário na seção de metodologia do relatório.
 METODOLOGIA_TEXTOS: dict[str, str] = {
     "leitura_arquivos": (
         "Leitura de arquivos TXT (obrigatório), além de CSV, TSV, XLSX e JSON — cada formato "
@@ -255,6 +263,8 @@ METODOLOGIA_TEXTOS: dict[str, str] = {
     ),
 }
 
+# Quais funções reais implementam cada tópico — usado por montar_bloco_codigo() para
+# extrair e embutir o código-fonte dessas funções no relatório.
 METODOLOGIA_FUNCOES: dict[str, list[Callable]] = {
     "leitura_arquivos": [
         leitor_entrada.ler_arquivo,

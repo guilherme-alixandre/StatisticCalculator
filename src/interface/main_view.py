@@ -14,7 +14,13 @@ if TYPE_CHECKING:
 
 
 class MainView(TkinterDnD.Tk):
+    """A View (Tkinter) do padrão MVP: monta a janela, todas as abas e widgets, e
+    repassa cada ação do usuário ao `controller` (o MainPresenter). Não contém
+    lógica de cálculo — só desenho de tela e leitura/escrita de widgets."""
+
     def __init__(self):
+        # Estado de UI puro (nada de regra de negócio): caminho do arquivo escolhido,
+        # pilha de perguntas dinâmicas, ordem das categorias ordinais e gráficos já gerados.
         super().__init__()
         self.title("Calculadora Estatistica")
         self.geometry("1400x820")
@@ -31,11 +37,15 @@ class MainView(TkinterDnD.Tk):
         self.criar_interface()
 
     def set_controller(self, controller: MainPresenter):
+        """Injeta o Presenter depois da View já construída (ver main.py) — quebra o
+        ciclo de dependência entre View e Presenter na criação dos dois objetos."""
         self.controller = controller
 
     # --- MONTAGEM DA INTERFACE ---
 
     def _aplicar_estilo(self):
+        # Tema ttk mais próximo do visual nativo do Windows disponível, com fontes
+        # e paddings padronizados para toda a aplicação.
         estilo = ttk.Style(self)
         for tema in ("vista", "clam"):
             if tema in estilo.theme_names():
@@ -49,6 +59,8 @@ class MainView(TkinterDnD.Tk):
 
 
     def criar_interface(self):
+        # Monta o layout raiz (painel de abas à esquerda + painel de resultado à
+        # direita) e delega a construção de cada aba a um método próprio.
         main_frame = ttk.Frame(self, padding="15")
         main_frame.pack(fill=tk.BOTH, expand=True)
 
@@ -74,6 +86,7 @@ class MainView(TkinterDnD.Tk):
 
 
     def _criar_aba_arquivo(self, notebook: ttk.Notebook):
+        # Monta a aba "Entrada por Arquivo": instrução, área de drag-and-drop e botão "Processar Arquivo".
         aba_arquivo = ttk.Frame(notebook, padding="15")
         notebook.add(aba_arquivo, text="Entrada por Arquivo")
 
@@ -92,6 +105,8 @@ class MainView(TkinterDnD.Tk):
 
 
     def _criar_area_drag_and_drop(self, aba_arquivo: ttk.Frame):
+        # Monta a caixa de drag-and-drop e registra o label/frame como alvo de drop
+        # (tkinterdnd2) e o botão alternativo de busca manual pelo explorador de arquivos.
         self.frame_dnd = tk.LabelFrame(
             aba_arquivo,
             text=" Área de Arquivo ",
@@ -121,6 +136,8 @@ class MainView(TkinterDnD.Tk):
 
 
     def _criar_aba_perguntas(self, notebook: ttk.Notebook):
+        # Monta a aba "Perguntas" vazia; o conteúdo real (perguntas dinâmicas sobre
+        # colunas ordinais) só é preenchido por iniciar_perguntas() após processar um arquivo.
         self.aba_perguntas = ttk.Frame(notebook, padding="15")
         notebook.add(self.aba_perguntas, text="Perguntas")
 
@@ -135,6 +152,7 @@ class MainView(TkinterDnD.Tk):
 
 
     def _criar_aba_separatrizes(self, notebook: ttk.Notebook):
+        # Monta a aba "Separatrizes": combos de coluna/tipo, campo de valor e botão de consulta.
         aba = ttk.Frame(notebook, padding="15")
         notebook.add(aba, text="Separatrizes")
 
@@ -177,6 +195,7 @@ class MainView(TkinterDnD.Tk):
 
 
     def _consultar_regiao(self):
+        # Handler do botão "Consultar Região": valida os campos e delega ao controller.
         if not self.controller:
             return
 
@@ -192,11 +211,14 @@ class MainView(TkinterDnD.Tk):
 
 
     def _abrir_pasta_graficos(self):
+        # Handler do botão "Abrir pasta de gráficos": abre a pasta no explorador do SO.
         if self.pasta_graficos_atual:
             os.startfile(self.pasta_graficos_atual)
 
 
     def habilitar_consulta_regiao(self, colunas: list[str]):
+        # Chamado pelo controller após processar um arquivo (ou gerar/remover dados):
+        # popula o combo de colunas e libera os campos da aba "Separatrizes".
         self.combo_coluna_separatriz.config(values=colunas)
         self.combo_coluna_separatriz.config(state="readonly" if colunas else "disabled")
         if colunas:
@@ -211,11 +233,14 @@ class MainView(TkinterDnD.Tk):
 
 
     def exibir_resultado_regiao(self, texto: str, formula: str = ""):
+        # Chamado pelo controller com o resultado da consulta de região e a fórmula/lógica.
         self.lbl_resultado_regiao.config(text=texto)
         self.lbl_formula_separatriz.config(text=formula)
 
 
     def exibir_graficos_gerados(self, caminhos: dict):
+        # Chamado pelo controller sempre que novos gráficos são salvos: registra os
+        # caminhos, libera o combo/botão da aba "Gráficos" e já mostra o último gerado.
         if not caminhos:
             return
 
@@ -232,6 +257,7 @@ class MainView(TkinterDnD.Tk):
 
 
     def _criar_aba_graficos(self, notebook: ttk.Notebook):
+        # Monta a aba "Gráficos": combo de seleção, botão para abrir a pasta e área de preview da imagem.
         aba = ttk.Frame(notebook, padding="15")
         notebook.add(aba, text="Gráficos")
 
@@ -261,6 +287,8 @@ class MainView(TkinterDnD.Tk):
 
 
     def _exibir_grafico_selecionado(self, event=None):
+        # Carrega o PNG do gráfico escolhido no combo e o reduz (subsample) se for
+        # largo demais para a área de preview, para não distorcer o layout da aba.
         nome = self.combo_grafico_atual.get()
         caminho = self.graficos_disponiveis.get(nome)
 
@@ -277,6 +305,7 @@ class MainView(TkinterDnD.Tk):
 
 
     def _criar_aba_correlacao(self, notebook: ttk.Notebook):
+        # Monta a aba "Correlação": combos de coluna X/Y, botão de cálculo e, abaixo, o campo de previsão de Y.
         aba = ttk.Frame(notebook, padding="15")
         notebook.add(aba, text="Correlação")
 
@@ -327,6 +356,7 @@ class MainView(TkinterDnD.Tk):
 
 
     def _calcular_correlacao(self):
+        # Handler do botão "Calcular Correlação": valida os campos e delega ao controller.
         if not self.controller:
             return
 
@@ -341,6 +371,7 @@ class MainView(TkinterDnD.Tk):
 
 
     def _prever(self):
+        # Handler do botão "Prever": valida o campo de X e delega ao controller.
         if not self.controller:
             return
 
@@ -353,6 +384,8 @@ class MainView(TkinterDnD.Tk):
 
 
     def habilitar_correlacao(self, colunas: list[str]):
+        # Chamado pelo controller quando há ao menos 2 colunas numéricas disponíveis;
+        # libera os combos de X/Y e o botão de cálculo da aba "Correlação".
         estado = "readonly" if colunas else "disabled"
 
         self.combo_coluna_x_correlacao.config(values=colunas, state=estado)
@@ -369,6 +402,8 @@ class MainView(TkinterDnD.Tk):
 
 
     def exibir_resultado_correlacao(self, texto: str, formula: str = ""):
+        # Chamado pelo controller com o resultado da correlação/regressão; o campo de
+        # previsão só é liberado se o cálculo não terminou em erro.
         self.lbl_resultado_correlacao.config(text=texto)
         self.lbl_formula_correlacao.config(text=formula)
 
@@ -378,10 +413,12 @@ class MainView(TkinterDnD.Tk):
 
 
     def exibir_resultado_previsao(self, texto: str):
+        # Chamado pelo controller com o valor de Y previsto a partir do X informado.
         self.lbl_resultado_previsao.config(text=texto)
 
 
     def _criar_aba_geradores(self, notebook: ttk.Notebook):
+        # Monta a aba "Geradores": seção univariada seguida da seção bivariada.
         aba = ttk.Frame(notebook, padding="15")
         notebook.add(aba, text="Geradores")
 
@@ -391,6 +428,7 @@ class MainView(TkinterDnD.Tk):
 
 
     def _criar_secao_gerador_univariado(self, aba: ttk.Frame):
+        # Monta o painel "Gerador Univariado": coluna de origem, modo, campos de média/desvio-alvo e N.
         frame = ttk.LabelFrame(aba, text=" Gerador Univariado ", padding=10)
         frame.pack(fill=tk.X)
 
@@ -451,6 +489,7 @@ class MainView(TkinterDnD.Tk):
 
 
     def _criar_secao_gerador_bivariado(self, aba: ttk.Frame):
+        # Monta o painel "Gerador Bivariado": colunas X/Y, modo, campos de médias/desvios/correlação-alvo e N.
         frame = ttk.LabelFrame(aba, text=" Gerador Bivariado ", padding=10)
         frame.pack(fill=tk.X)
 
@@ -534,6 +573,7 @@ class MainView(TkinterDnD.Tk):
 
 
     def _gerar_univariado(self):
+        # Handler do botão "Gerar" (univariado): valida modo/N e delega ao controller.
         if not self.controller:
             return
 
@@ -553,6 +593,7 @@ class MainView(TkinterDnD.Tk):
 
 
     def _gerar_bivariado(self):
+        # Handler do botão "Gerar" (bivariado): valida modo/N e delega ao controller.
         if not self.controller:
             return
 
@@ -580,16 +621,20 @@ class MainView(TkinterDnD.Tk):
 
 
     def _remover_dados_gerados_univariado(self):
+        # Handler do botão "Remover dados gerados" (univariado).
         if self.controller:
             self.controller.remover_dados_gerados_univariado()
 
 
     def _remover_dados_gerados_bivariado(self):
+        # Handler do botão "Remover dados gerados" (bivariado).
         if self.controller:
             self.controller.remover_dados_gerados_bivariado()
 
 
     def habilitar_gerador_univariado(self, colunas: list[str]):
+        # Chamado pelo controller após processar um arquivo (ou gerar/remover dados):
+        # popula o combo de coluna de origem e libera os campos do gerador univariado.
         self.combo_coluna_origem_gerador.config(values=colunas, state="readonly" if colunas else "disabled")
         if colunas:
             self.combo_coluna_origem_gerador.current(0)
@@ -603,6 +648,8 @@ class MainView(TkinterDnD.Tk):
 
 
     def habilitar_gerador_bivariado(self, colunas: list[str]):
+        # Chamado pelo controller quando há ao menos 2 colunas numéricas disponíveis:
+        # popula os combos de X/Y e libera os campos do gerador bivariado.
         estado = "readonly" if colunas else "disabled"
 
         self.combo_coluna_x_gerador.config(values=colunas, state=estado)
@@ -622,24 +669,30 @@ class MainView(TkinterDnD.Tk):
 
 
     def exibir_resultado_gerador_univariado(self, texto: str, formula: str = ""):
+        # Chamado pelo controller com o resultado da geração/remoção univariada.
         self.lbl_resultado_gerador_univariado.config(text=texto)
         self.lbl_formula_gerador_univariado.config(text=formula)
 
 
     def exibir_resultado_gerador_bivariado(self, texto: str, formula: str = ""):
+        # Chamado pelo controller com o resultado da geração/remoção bivariada.
         self.lbl_resultado_gerador_bivariado.config(text=texto)
         self.lbl_formula_gerador_bivariado.config(text=formula)
 
 
     def habilitar_remover_gerado_univariado(self):
+        # Chamado pelo controller após uma geração univariada bem-sucedida.
         self.btn_remover_gerado_univariado.config(state="normal")
 
 
     def habilitar_remover_gerado_bivariado(self):
+        # Chamado pelo controller após uma geração bivariada bem-sucedida.
         self.btn_remover_gerado_bivariado.config(state="normal")
 
 
     def confirmar_geracao_distorcida(self, detalhes: str) -> bool:
+        """Chamado pelo controller quando os dados gerados ficariam muito distantes da
+        dispersão original: pede confirmação explícita do usuário antes de aplicá-los."""
         return messagebox.askyesno(
             "Dados gerados muito distantes do original",
             f"{detalhes}\n\nContinuar mesmo assim?",
@@ -647,6 +700,7 @@ class MainView(TkinterDnD.Tk):
 
 
     def _criar_aba_detector(self, notebook: ttk.Notebook):
+        # Monta a aba "Detector": combos de coluna, botões de detecção e área de texto do resultado.
         aba = ttk.Frame(notebook, padding="15")
         notebook.add(aba, text="Detector")
 
@@ -704,6 +758,7 @@ class MainView(TkinterDnD.Tk):
 
 
     def _detectar(self):
+        # Handler do botão "Detectar": valida a coluna e delega ao controller.
         if not self.controller:
             return
 
@@ -717,6 +772,7 @@ class MainView(TkinterDnD.Tk):
 
 
     def _testar_dados_gerados(self, qual: str):
+        # Handler dos botões "Testar dados gerados (univariado/bivariado)".
         if not self.controller:
             return
 
@@ -724,11 +780,14 @@ class MainView(TkinterDnD.Tk):
 
 
     def _detectar_todas_colunas(self):
+        # Handler do botão "Detectar todas as colunas".
         if self.controller:
             self.controller.detectar_todas_colunas()
 
 
     def habilitar_detector(self, colunas: list[str]):
+        # Chamado pelo controller após processar um arquivo (ou gerar/remover dados):
+        # popula os combos e libera os botões da aba "Detector".
         estado = "readonly" if colunas else "disabled"
 
         self.combo_coluna_detector.config(values=colunas, state=estado)
@@ -741,6 +800,7 @@ class MainView(TkinterDnD.Tk):
 
 
     def exibir_resultado_deteccao(self, texto: str):
+        # Chamado pelo controller com o resultado textual da detecção.
         self.txt_resultado_detector.config(state="normal")
         self.txt_resultado_detector.delete("1.0", tk.END)
         self.txt_resultado_detector.insert(tk.END, texto)
@@ -748,6 +808,7 @@ class MainView(TkinterDnD.Tk):
 
 
     def _criar_area_resultado(self, frame_resultado: ttk.Frame):
+        # Monta o painel direito: área de texto com o resultado da análise e o botão "Salvar relatório".
         ttk.Label(
             frame_resultado, text="Resultado:", font=("Segoe UI", 10, "bold")
         ).pack(anchor=tk.W, pady=(5, 5))
@@ -773,14 +834,16 @@ class MainView(TkinterDnD.Tk):
 
 
     def _salvar_relatorio(self):
+        """Handler do botão "Salvar relatório": pede ao controller o texto completo
+        (com metodologia e declaração de uso de IA), anexa a lista de gráficos gerados,
+        pede o caminho de salvamento e grava tanto o .txt quanto o .pdf correspondente."""
         texto = self.txt_resultado.get("1.0", tk.END).strip()
         if not texto:
             messagebox.showwarning("Aviso", "Não há resultado para salvar ainda.")
             return
 
         if self.controller:
-            uso_de_ia_texto = self._perguntar_uso_de_ia()
-            texto = self.controller.montar_relatorio_completo(texto, uso_de_ia_texto)
+            texto = self.controller.montar_relatorio_completo(texto)
 
         texto = self._anexar_secao_graficos(texto)
 
@@ -807,6 +870,8 @@ class MainView(TkinterDnD.Tk):
 
 
     def _anexar_secao_graficos(self, texto: str) -> str:
+        # Lista os caminhos de todos os gráficos gerados na sessão ao final do relatório
+        # em .txt (o .pdf embute as imagens de fato — ver relatorio_pdf_service).
         if not self.graficos_disponiveis:
             return texto
 
@@ -821,48 +886,11 @@ class MainView(TkinterDnD.Tk):
         return f"{texto}\n\n" + "\n".join(linhas)
 
 
-    def _perguntar_uso_de_ia(self) -> str:
-        """Pergunta opcional, antes de salvar, de como IA foi usada no trabalho (pode ficar em branco)."""
-        janela = tk.Toplevel(self)
-        janela.title("Uso de IA neste trabalho")
-        janela.geometry("420x220")
-        janela.transient(self)
-        janela.grab_set()
-
-        ttk.Label(
-            janela,
-            text=(
-                "Como a IA foi usada no DESENVOLVIMENTO desta calculadora (não no uso dela)? "
-                "Edite o texto abaixo conforme o que de fato foi feito — "
-                "você também pode editar depois no arquivo salvo."
-            ),
-            wraplength=380,
-            justify=tk.LEFT,
-        ).pack(anchor=tk.W, padx=10, pady=(10, 5))
-
-        texto_widget = tk.Text(janela, height=8, wrap=tk.WORD)
-        texto_widget.pack(fill=tk.BOTH, expand=True, padx=10)
-        texto_widget.insert(
-            "1.0",
-            "IA foi utilizada no desenvolvimento desta calculadora para: formular e implementar "
-            "os cálculos estatísticos em código Python; e gerar/ajustar a impressão dos "
-            "relatórios e gráficos produzidos pela aplicação.",
-        )
-
-        resultado = {"texto": ""}
-
-        def confirmar():
-            resultado["texto"] = texto_widget.get("1.0", tk.END).strip()
-            janela.destroy()
-
-        ttk.Button(janela, text="Continuar", command=confirmar).pack(pady=10)
-
-        self.wait_window(janela)
-        return resultado["texto"]
-
     # --- FLUXO DE PERGUNTAS (aba dinâmica, empilha uma pergunta por vez) ---
 
     def iniciar_perguntas(self):
+        # Chamado pelo controller após ler/limpar o arquivo: limpa qualquer pergunta
+        # de uma sessão anterior e começa o fluxo do início (colunas ordinais).
         self.notebook.select(self.aba_perguntas)
 
         for widget in self.frame_perguntas.winfo_children():
@@ -873,6 +901,8 @@ class MainView(TkinterDnD.Tk):
 
 
     def _empilhar_pergunta(self, frame_pergunta: ttk.Frame):
+        # Exibe o frame de uma nova pergunta e o registra na pilha, para permitir
+        # voltar e corrigir uma resposta anterior (ver _voltar_pergunta).
         frame_pergunta.pack(fill=tk.X, pady=(0, 10), anchor=tk.N)
         self.pilha_perguntas.append(frame_pergunta)
 
@@ -896,6 +926,8 @@ class MainView(TkinterDnD.Tk):
 
 
     def _perguntar_colunas_ordinais(self):
+        """Primeira pergunta do fluxo: existe alguma coluna ordinal? "Não" já dispara
+        processar_dados_ordinais([]) direto; "Sim" avança para pedir os nomes delas."""
         frame = ttk.Frame(self.frame_perguntas)
 
         ttk.Label(
@@ -946,6 +978,8 @@ class MainView(TkinterDnD.Tk):
 
 
     def _perguntar_nomes_colunas_ordinais(self):
+        """Segunda pergunta (só se houver ordinais): pede os nomes das colunas ordinais,
+        separados por vírgula, e avança para perguntar a ordem de categorias de cada uma."""
         frame = ttk.Frame(self.frame_perguntas)
 
         ttk.Label(
@@ -992,6 +1026,9 @@ class MainView(TkinterDnD.Tk):
     def _perguntar_ordem_categoria_ordinal(
         self, colunas: list[str], indice: int = 0, ordens: dict[str, list[str]] | None = None
     ):
+        """Terceira pergunta: uma rodada por coluna ordinal, pedindo a ordem das categorias
+        (menor→maior); recursiva em `indice` até esgotar `colunas`, quando então delega ao
+        controller (processar_dados_ordinais) com todas as ordens coletadas."""
         ordens = {} if ordens is None else ordens
 
         if indice >= len(colunas):
@@ -1052,6 +1089,8 @@ class MainView(TkinterDnD.Tk):
 
     @staticmethod
     def extrair_nomes_colunas_ordinais(texto: str) -> list[str]:
+        """Converte um texto separado por vírgulas (nomes de colunas ou categorias,
+        com aspas opcionais) em uma lista de strings limpas, ignorando itens vazios."""
         if not texto or not isinstance(texto, str):
             return []
 
@@ -1066,11 +1105,13 @@ class MainView(TkinterDnD.Tk):
     # --- MÉTODOS DE AÇÃO ---
 
     def ao_soltar_arquivo(self, event):
+        # Callback de drop (tkinterdnd2): o SO envolve o caminho em {} quando há espaços.
         caminho = event.data.strip("{}")
         self.atualizar_arquivo_selecionado(caminho)
 
 
     def buscar_arquivo(self):
+        # Handler do botão "Buscar no Computador": abre o diálogo nativo de seleção de arquivo.
         tipos = [
             ("Arquivos Suportados", "*.csv *.tsv *.xlsx *.json *.txt"),
             ("Todos os arquivos", "*.*"),
@@ -1086,6 +1127,7 @@ class MainView(TkinterDnD.Tk):
 
 
     def atualizar_arquivo_selecionado(self, caminho: str):
+        # Comum a drag-and-drop e busca manual: guarda o caminho escolhido e atualiza o label.
         self.caminho_arquivo = caminho
         nome_arquivo = os.path.basename(caminho)
         self.lbl_arquivo.config(
@@ -1095,6 +1137,7 @@ class MainView(TkinterDnD.Tk):
 
 
     def processar_entrada_arquivo(self):
+        # Handler do botão "Processar Arquivo": valida que um arquivo foi escolhido e delega ao controller.
         if not self.controller:
             return
 
@@ -1108,6 +1151,7 @@ class MainView(TkinterDnD.Tk):
 
 
     def exibir_resultado(self, texto: str):
+        # Chamado pelo controller com o texto do resultado inicial (após processar o arquivo).
         self.txt_resultado.config(state="normal")
         self.txt_resultado.delete("1.0", tk.END)
         self.txt_resultado.insert(tk.END, texto)

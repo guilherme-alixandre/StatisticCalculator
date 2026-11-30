@@ -1,3 +1,6 @@
+# Heurísticas simples (sem testes estatísticos formais) que indicam possível fabricação
+# manual dos dados, em vez de medição/coleta real — cada uma reporta um indício isolado,
+# e detectar_dados_artificiais() agrega todas em um veredito.
 import math
 
 from interface.variaveis.variables_enum import tipoVariavel
@@ -5,15 +8,19 @@ from services.correlacao_service import calcular_correlacao_pearson
 from services.detector_model import HeuristicaDeteccaoModel, RelatorioDeteccaoModel
 from services.statistic_service import calcular_assimetria, calcular_curtose, calcular_media
 
+# Frequência esperada de cada primeiro dígito (1-9) segundo a Lei de Benford.
 FREQUENCIA_BENFORD = {d: math.log10(1 + 1 / d) for d in range(1, 10)}
+# Valores "redondos" de correlação (múltiplos de 0.05) usados como referência de suspeita.
 VALORES_REDONDOS_CORRELACAO = [c / 20 for c in range(-20, 21)]
 
 
 def _primeiro_digito(valor: float) -> int:
+    """Primeiro dígito significativo de `valor` (via notação científica)."""
     return int(f"{abs(valor):.6e}"[0])
 
 
 def _digito_final(valor: float) -> int:
+    """Último dígito de `valor` — a parte inteira se for inteiro, senão a primeira casa decimal."""
     absoluto = abs(valor)
     if absoluto == int(absoluto):
         return int(absoluto) % 10
@@ -21,6 +28,7 @@ def _digito_final(valor: float) -> int:
 
 
 def heuristica_lei_benford(valores: list[float]) -> HeuristicaDeteccaoModel:
+    """Compara a distribuição do 1º dígito dos dados com a Lei de Benford (padrão de números reais)."""
     nome = "Lei de Benford (1º dígito)"
     validos = [v for v in valores if v != 0]
     n = len(validos)
@@ -48,6 +56,7 @@ def heuristica_lei_benford(valores: list[float]) -> HeuristicaDeteccaoModel:
 
 
 def heuristica_ultimo_digito(valores: list[float]) -> HeuristicaDeteccaoModel:
+    """Verifica se os dígitos finais são uniformes demais (indício de números "inventados")."""
     nome = "Uniformidade do último dígito"
     n = len(valores)
 
@@ -69,6 +78,7 @@ def heuristica_ultimo_digito(valores: list[float]) -> HeuristicaDeteccaoModel:
 
 
 def heuristica_valores_redondos(valores: list[float], tipo: tipoVariavel) -> HeuristicaDeteccaoModel:
+    """Mede a proporção de valores inteiros (.0) em uma variável contínua — excesso é suspeito."""
     nome = "Proporção de valores redondos"
 
     if tipo != tipoVariavel.CONTINUA:
@@ -88,6 +98,7 @@ def heuristica_valores_redondos(valores: list[float], tipo: tipoVariavel) -> Heu
 
 
 def heuristica_assimetria_curtose_zero(valores: list[float]) -> HeuristicaDeteccaoModel:
+    """Assimetria e curtose perto demais de zero sugerem uma Normal "perfeita demais" para ser real."""
     nome = "Assimetria/curtose suspeitosamente perto de zero"
     n = len(valores)
 
@@ -108,6 +119,7 @@ def heuristica_assimetria_curtose_zero(valores: list[float]) -> HeuristicaDetecc
 
 
 def heuristica_baixa_cardinalidade(valores: list[float], tipo: tipoVariavel) -> HeuristicaDeteccaoModel:
+    """Poucos valores distintos em uma variável contínua é atípico para medições reais."""
     nome = "Baixa cardinalidade para variável contínua"
 
     if tipo != tipoVariavel.CONTINUA:
@@ -127,6 +139,7 @@ def heuristica_baixa_cardinalidade(valores: list[float], tipo: tipoVariavel) -> 
 
 
 def heuristica_correlacao_exata(x: list[float], y: list[float]) -> HeuristicaDeteccaoModel:
+    """Correlação batendo quase exatamente em um valor redondo (ex. 0.70) sugere um alvo imposto, não medido."""
     nome = "Correlação batendo em valor redondo"
     r = calcular_correlacao_pearson(x, y)
     menor_distancia = min(abs(r - c) for c in VALORES_REDONDOS_CORRELACAO)
@@ -141,6 +154,7 @@ def heuristica_correlacao_exata(x: list[float], y: list[float]) -> HeuristicaDet
 def detectar_dados_artificiais(
     valores: list[float], tipo: tipoVariavel, par_para_correlacao: tuple[list[float], list[float]] | None = None
 ) -> RelatorioDeteccaoModel:
+    """Roda todas as heurísticas aplicáveis e resume o resultado em um veredito único."""
     heuristicas = [
         heuristica_lei_benford(valores),
         heuristica_ultimo_digito(valores),

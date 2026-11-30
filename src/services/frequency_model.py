@@ -1,8 +1,11 @@
+# Formato de uma linha da tabela de frequência produzida por frequency_service.
 from dataclasses import dataclass
 
 
 @dataclass
 class FrequenciaModel:
+    """Uma linha da tabela de frequência: um valor (ou faixa de classe) e suas contagens."""
+
     valor: object
     absoluta: int
     relativa: float

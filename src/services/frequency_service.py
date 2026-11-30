@@ -1,3 +1,5 @@
+# Tabela de frequência (absoluta/relativa/acumulada) para valores discretos/categóricos e,
+# para variáveis contínuas, agrupada em classes pela regra de Sturges.
 import math
 
 from interface.variaveis.variables_enum import tipoVariavel
@@ -5,6 +7,7 @@ from services.frequency_model import FrequenciaModel
 
 
 def calcular_frequencia_absoluta(valores: list) -> dict:
+    """Conta quantas vezes cada valor distinto aparece na lista."""
     frequencia = {}
 
     for valor in valores:  # percorrer os valores ate acabar
@@ -17,6 +20,7 @@ def calcular_frequencia_absoluta(valores: list) -> dict:
 
 
 def calcular_distribuicao_frequencia(valores: list) -> list[FrequenciaModel]:
+    """Monta a tabela de frequência completa (absoluta, relativa, acumulada) por valor distinto, ordenada."""
     if not valores:
         raise ValueError("A lista não pode ser vazia.")
 
@@ -44,6 +48,7 @@ def calcular_distribuicao_frequencia(valores: list) -> list[FrequenciaModel]:
 
 
 def calcular_numero_classes_sturges(n: int) -> int:
+    """Número de classes pela regra de Sturges (k = 1 + log2(n)), usada para agrupar valores contínuos."""
     if n <= 0:
         return 1
     return max(1, math.ceil(1 + math.log2(n)))
@@ -52,6 +57,7 @@ def calcular_numero_classes_sturges(n: int) -> int:
 def calcular_distribuicao_frequencia_classes(
     valores: list[float], n_classes: int | None = None
 ) -> list[FrequenciaModel]:
+    """Agrupa valores contínuos em `n_classes` intervalos de largura igual (ou pela regra de Sturges)."""
     if not valores:
         raise ValueError("A lista não pode ser vazia.")
 
@@ -109,6 +115,7 @@ def calcular_distribuicao_frequencia_classes(
 def calcular_distribuicao_frequencia_por_tipo(
     valores: list, tipo: tipoVariavel
 ) -> list[FrequenciaModel]:
+    """Escolhe automaticamente entre frequência simples ou por classes, conforme o tipo da variável."""
     if tipo == tipoVariavel.CONTINUA:
         return calcular_distribuicao_frequencia_classes(valores)
     return calcular_distribuicao_frequencia(valores)

@@ -1,9 +1,11 @@
+# Correlação de Pearson e regressão linear simples entre duas variáveis numéricas.
 import math
 
 from services.correlacao_model import RegressaoLinearModel
 
 
 def _validar_pares(x: list[float], y: list[float]) -> None:
+    """Garante que X e Y têm o mesmo tamanho e pares suficientes para o cálculo fazer sentido."""
     if len(x) != len(y):
         raise ValueError("As listas X e Y devem ter o mesmo tamanho.")
     if len(x) < 3:
@@ -11,6 +13,7 @@ def _validar_pares(x: list[float], y: list[float]) -> None:
 
 
 def calcular_correlacao_pearson(x: list[float], y: list[float]) -> float:
+    """Coeficiente de correlação de Pearson (r): grau e direção da associação linear entre X e Y."""
     _validar_pares(x, y)
 
     n = len(x)
@@ -29,6 +32,7 @@ def calcular_correlacao_pearson(x: list[float], y: list[float]) -> float:
 
 
 def calcular_regressao_linear(x: list[float], y: list[float]) -> RegressaoLinearModel:
+    """Ajusta a reta Y = b0 + b1·X por mínimos quadrados e devolve o modelo completo (com r e R²)."""
     _validar_pares(x, y)
 
     n = len(x)
@@ -60,10 +64,12 @@ def calcular_regressao_linear(x: list[float], y: list[float]) -> RegressaoLinear
 
 
 def prever_y(modelo: RegressaoLinearModel, valor_x: float) -> float:
+    """Aplica a equação da reta ajustada a um novo valor de X."""
     return modelo.intercepto + modelo.inclinacao * valor_x
 
 
 def interpretar_forca_correlacao(r: float) -> str:
+    """Classifica |r| em uma faixa de intensidade (fraca/moderada/forte/...) com o sinal da correlação."""
     modulo = abs(r)
     sinal = "positiva" if r > 0 else "negativa" if r < 0 else ""
 

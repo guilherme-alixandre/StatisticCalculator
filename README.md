@@ -22,7 +22,7 @@ O projeto é organizado em camadas:
    - **Qualitativa Ordinal** — definida manualmente pelo usuário na aba "Perguntas" (categorias com ordem, mas sem distância numérica definida, ex.: Baixa < Média < Alta).
 3. **Perguntas dinâmicas**: antes de calcular, o sistema pergunta se existem colunas ordinais e, se sim, pede os nomes e a ordem das categorias de cada uma (necessário para calcular mediana/moda/separatrizes de dados ordinais textuais).
 4. **Cálculo e exibição**: com as colunas classificadas, o sistema calcula estatísticas, gera gráficos automaticamente para cada coluna e libera as demais abas (Separatrizes, Correlação, Geradores, Detector).
-5. **Relatório**: a qualquer momento, o conteúdo do painel "Resultado" pode ser salvo — o sistema anexa a metodologia (fórmulas/lógica) de cada análise realizada na sessão, pergunta como a IA foi usada no desenvolvimento da calculadora e gera tanto um `.txt` quanto um `.pdf` (com os gráficos embutidos).
+5. **Relatório**: a qualquer momento, o conteúdo do painel "Resultado" pode ser salvo — o sistema anexa a metodologia (fórmulas/lógica) de cada análise realizada na sessão, uma declaração fixa de como a IA foi usada no desenvolvimento da calculadora e gera tanto um `.txt` quanto um `.pdf` (com os gráficos embutidos).
 
 ## Tecnologias utilizadas
 

@@ -1,3 +1,6 @@
+# Geração de dados sintéticos univariados e bivariados: preservando as estatísticas originais,
+# por bootstrap+ruído, ou resolvendo algebricamente a meta de média/desvio/correlação que a
+# coluna COMBINADA (originais + novos) deve atingir.
 import math
 
 import numpy as np
@@ -9,6 +12,7 @@ from services.statistic_service import calcular_desvio_da_variancia, calcular_me
 def gerar_dados_parametros_informados(
     n: int, media: float, desvio: float, semente: int | None = None
 ) -> list[float]:
+    """Gera `n` valores de uma Normal(media, desvio) informados diretamente pelo usuário."""
     rng = np.random.default_rng(semente)
     return rng.normal(loc=media, scale=desvio, size=n).tolist()
 
@@ -16,6 +20,7 @@ def gerar_dados_parametros_informados(
 def gerar_dados_preservando_estatisticas(
     valores_originais: list[float], n: int, semente: int | None = None
 ) -> list[float]:
+    """Gera `n` valores novos reproduzindo (via Normal paramétrica) a média/desvio dos dados originais."""
     media_original = calcular_media(valores_originais)
     desvio_original = calcular_desvio_da_variancia(calcular_variancia(valores_originais, media_original))
 
@@ -25,6 +30,7 @@ def gerar_dados_preservando_estatisticas(
 def gerar_dados_bootstrap_jitter(
     valores_originais: list[float], n: int, fator_ruido: float = 0.05, semente: int | None = None
 ) -> list[float]:
+    """Gera `n` valores por reamostragem (bootstrap) dos originais, somando um pequeno ruído gaussiano."""
     rng = np.random.default_rng(semente)
 
     media_original = calcular_media(valores_originais)
@@ -45,6 +51,7 @@ def gerar_dados_bivariados_correlacionados(
     correlacao_alvo: float,
     semente: int | None = None,
 ) -> tuple[list[float], list[float]]:
+    """Gera `n` pares (X, Y) correlacionados via decomposição de Cholesky, com médias/desvios/correlação dados."""
     if not -1 <= correlacao_alvo <= 1:
         raise ValueError("A correlação-alvo deve estar entre -1 e 1.")
 
@@ -61,6 +68,7 @@ def gerar_dados_bivariados_correlacionados(
 def gerar_dados_bivariados_preservando_correlacao(
     x_originais: list[float], y_originais: list[float], n: int, semente: int | None = None
 ) -> tuple[list[float], list[float]]:
+    """Gera `n` pares novos reproduzindo as médias/desvios/correlação medidos nos dados originais."""
     media_x = calcular_media(x_originais)
     desvio_x = calcular_desvio_da_variancia(calcular_variancia(x_originais, media_x))
 
@@ -110,6 +118,7 @@ def _padronizar(valores: np.ndarray) -> np.ndarray:
 
 
 def _muito_distorcido(valores_originais: list[float], media_novos: float, desvio_novos: float) -> bool:
+    """Confere se a média/desvio exigidos dos valores novos ficaram longe demais (>3 desvios) do original."""
     media_original = calcular_media(valores_originais)
     desvio_original = calcular_desvio_da_variancia(calcular_variancia(valores_originais, media_original))
 

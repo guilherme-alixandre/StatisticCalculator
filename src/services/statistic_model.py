@@ -1,8 +1,11 @@
+# Formato do resultado consolidado das estatísticas descritivas calculadas por statistic_service.
 from dataclasses import dataclass
 
 
 @dataclass
 class ModeloEstatistico:
+    """Agrupa tendência central, dispersão e forma (assimetria/curtose) de um conjunto de dados."""
+
     dados_iniciais: list[float]
     media: float
     mediana: float

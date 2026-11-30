@@ -1,8 +1,11 @@
+# Cálculo de quartis/decis/percentis por interpolação linear e localização de um valor
+# dentro das faixas que essas separatrizes definem.
 import math
 
 from interface.variaveis.separatriz_enum import TipoSeparatriz
 from services.separatriz_model import RegiaoSeparatrizModel
 
+# Quantas "fatias" cada tipo de separatriz divide o conjunto de dados.
 DIVISOES_POR_TIPO = {
     TipoSeparatriz.QUARTIL: 4,
     TipoSeparatriz.DECIL: 10,
@@ -19,10 +22,12 @@ TAMANHO_MINIMO_POR_TIPO = {
 
 
 def separatriz_aplicavel(numeros: list[float], tipo: TipoSeparatriz) -> bool:
+    """Confere se há valores suficientes para o tipo de separatriz fazer sentido estatisticamente."""
     return len(numeros) >= TAMANHO_MINIMO_POR_TIPO[tipo]
 
 
 def calcular_percentil(numeros: list[float], percentil: float) -> float:
+    """Calcula um percentil por interpolação linear (mesmo método do NumPy)."""
     if not numeros:
         raise ValueError("A lista não pode ser vazia.")
     if not 0 <= percentil <= 100:
@@ -46,6 +51,7 @@ def calcular_percentil(numeros: list[float], percentil: float) -> float:
 
 
 def calcular_separatrizes(numeros: list[float], tipo: TipoSeparatriz) -> dict[int, float]:
+    """Calcula todos os cortes de um tipo (ex.: Q1, Q2, Q3), indexados pela posição (1, 2, 3...)."""
     if not numeros:
         raise ValueError("A lista não pode ser vazia.")
 
@@ -58,6 +64,7 @@ def calcular_separatrizes(numeros: list[float], tipo: TipoSeparatriz) -> dict[in
 
 
 def identificar_regiao(numeros: list[float], valor: float, tipo: TipoSeparatriz) -> RegiaoSeparatrizModel:
+    """Localiza em qual intervalo entre duas separatrizes consecutivas um valor informado se encaixa."""
     if not numeros:
         raise ValueError("A lista não pode ser vazia.")
 

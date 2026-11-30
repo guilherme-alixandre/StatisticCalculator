@@ -3,6 +3,7 @@ from unittest.mock import Mock
 
 import pandas as pd
 
+import interface.main_presenter as main_presenter
 from interface.main_presenter import MainPresenter
 from interface.relatorio_metodologia import (
     GLOSSARIO_TEXTOS,
@@ -29,24 +30,14 @@ def test_montar_secao_metodologia_inclui_so_as_chaves_presentes():
     assert METODOLOGIA_TEXTOS["detector"] not in secao
 
 
-def test_montar_relatorio_completo_usa_placeholder_quando_uso_de_ia_vazio():
+def test_montar_relatorio_completo_inclui_declaracao_fixa_de_uso_de_ia():
     presenter = MainPresenter(view=Mock(), service=Mock())
 
     relatorio = presenter.montar_relatorio_completo("texto base")
 
     assert "texto base" in relatorio
     assert "USO DE IA" in relatorio
-    assert "[Descreva aqui" in relatorio
-    assert "DESENVOLVIMENTO" in relatorio
-
-
-def test_montar_relatorio_completo_usa_texto_informado():
-    presenter = MainPresenter(view=Mock(), service=Mock())
-
-    relatorio = presenter.montar_relatorio_completo("texto base", "Usei para revisar o código.")
-
-    assert "Usei para revisar o código." in relatorio
-    assert "[Descreva aqui" not in relatorio
+    assert main_presenter.DECLARACAO_USO_DE_IA in relatorio
 
 
 def test_montar_relatorio_completo_sem_secao_metodologia_quando_nada_realizado():

@@ -1,3 +1,5 @@
+# Cálculo manual (sem libs estatísticas de alto nível) de tendência central, dispersão,
+# assimetria e curtose — e tradução desses valores numéricos em texto interpretável.
 import math
 from collections import Counter
 
@@ -6,6 +8,7 @@ from services.statistic_model import ModeloEstatistico
 
 
 def calcular_estatisticas(numeros: list[float]) -> ModeloEstatistico:
+    """Calcula todas as estatísticas descritivas de uma vez e devolve um ModeloEstatistico pronto."""
     if not numeros:
         raise ValueError("A lista não pode ser vazia.")
 
@@ -36,10 +39,12 @@ def calcular_estatisticas(numeros: list[float]) -> ModeloEstatistico:
 
 
 def calcular_media(numeros: list[float]) -> float:
+    """Média aritmética simples (soma / quantidade)."""
     return sum(numeros) / len(numeros)
 
 
 def calcular_mediana(numeros: list[float]) -> float:
+    """Valor central dos dados ordenados (interpolado quando n é par)."""
     ordenados = sorted(numeros)
     n = len(ordenados)
     meio = n // 2
@@ -50,26 +55,31 @@ def calcular_mediana(numeros: list[float]) -> float:
 
 
 def calcular_moda(numeros: list[float]) -> list[float]:
+    """Valor(es) mais frequente(s) — pode haver mais de um em caso de empate."""
     contagem = Counter(numeros)
     max_freq = max(contagem.values())
     return [k for k, v in contagem.items() if v == max_freq]
 
 
 def calcular_variancia(numeros: list[float], media: float) -> float:
+    """Variância amostral (divisor n-1); 0.0 se não houver ao menos 2 valores."""
     if len(numeros) < 2:
         return 0.0
     return sum((x - media)**2 for x in numeros) / (len(numeros) - 1)
 
 
 def calcular_desvio_da_variancia(variancia: float) -> float:
+    """Desvio padrão = raiz quadrada da variância."""
     return math.sqrt(variancia)
 
 
 def calcular_amplitude(numeros: list[float]) -> float:
+    """Distância entre o maior e o menor valor."""
     return max(numeros) - min(numeros)
 
 
 def calcular_iqr(numeros: list[float]) -> float:
+    """Amplitude interquartil (Q3 - Q1): "largura" dos 50% centrais dos dados."""
     q1 = calcular_percentil(numeros, 25)
     q3 = calcular_percentil(numeros, 75)
 
@@ -77,12 +87,14 @@ def calcular_iqr(numeros: list[float]) -> float:
 
 
 def calcular_coeficiente_variacao(desvio: float, media: float) -> float:
+    """Desvio padrão expresso como percentual da média; útil para comparar dispersão entre escalas diferentes."""
     if media == 0:
         return 0.0
     return (desvio / media) * 100
 
 
 def calcular_assimetria(numeros: list[float], media: float) -> float:
+    """Coeficiente de assimetria de Fisher-Pearson ajustado (indica para qual lado a cauda da distribuição pende)."""
     n = len(numeros)
     if n < 3:
         return 0.0
@@ -98,6 +110,7 @@ def calcular_assimetria(numeros: list[float], media: float) -> float:
 
 
 def calcular_curtose(numeros: list[float], media: float) -> float:
+    """Curtose em excesso ajustada (quão "pontudo"/achatado é o pico em relação a uma Normal)."""
     n = len(numeros)
     if n < 4:
         return 0.0
@@ -113,6 +126,7 @@ def calcular_curtose(numeros: list[float], media: float) -> float:
 
 
 def interpretar_assimetria(valor: float) -> str:
+    """Traduz o coeficiente de assimetria em uma descrição textual legível."""
     if abs(valor) < 0.5:
         return "aproximadamente simétrica"
     if abs(valor) < 1:
@@ -121,6 +135,7 @@ def interpretar_assimetria(valor: float) -> str:
 
 
 def interpretar_curtose(valor: float) -> str:
+    """Traduz a curtose em excesso em uma descrição textual legível."""
     if valor > 0.5:
         return "leptocúrtica (pico acentuado, caudas pesadas)"
     if valor < -0.5:
