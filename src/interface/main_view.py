@@ -1,16 +1,68 @@
 from __future__ import annotations
 
+import io
 import os
 import tkinter as tk
 from tkinter import filedialog, messagebox, scrolledtext, ttk
 from typing import TYPE_CHECKING
 
+from PIL import Image, ImageDraw
 from tkinterdnd2 import DND_FILES, TkinterDnD
 
+from interface.relatorio_metodologia import GLOSSARIO_TEXTOS
 from services import relatorio_pdf_service
 
 if TYPE_CHECKING:
     from main_presenter import MainPresenter
+
+# Texto de ajuda (linguagem simples) mostrado pelo botão "?" no canto de cada aba (ver
+# _criar_botao_ajuda_secao) — a aba "Geradores" não tem entrada aqui porque usa dois
+# botões próprios, um por seção (Univariado/Bivariado), em vez de um botão geral da aba.
+# Reaproveita os mesmos textos usados na seção de metodologia do relatório final (ver
+# relatorio_metodologia.GLOSSARIO_TEXTOS), para não duplicar explicação em dois lugares.
+TEXTOS_AJUDA_ABA: dict[str, str] = {
+    "Entrada por Arquivo": f"{GLOSSARIO_TEXTOS['leitura_arquivos']}\n\n{GLOSSARIO_TEXTOS['limpeza']}",
+    "Perguntas": (
+        'Esta aba pergunta se alguma coluna da base é "ordinal" (categoria com ordem natural, '
+        "mas sem distância numérica definida entre os níveis — ex: Baixa < Média < Alta) e, se "
+        "houver, pede a ordem das categorias de cada uma. Essa informação é usada para calcular "
+        "mediana e separatrizes dessas colunas, o que não seria possível sem saber a ordem."
+    ),
+    "Separatrizes": GLOSSARIO_TEXTOS["separatrizes"],
+    "Correlação": GLOSSARIO_TEXTOS["correlacao_regressao"],
+    "Detector": GLOSSARIO_TEXTOS["detector"],
+    "Gráficos": GLOSSARIO_TEXTOS["graficos"],
+}
+
+# Modos do gerador univariado (ver _criar_secao_gerador_univariado). Colunas ordinais
+# qualitativas (texto) só aceitam o modo bootstrap — ver _alternar_modos_univariado_por_coluna
+# e main_presenter._gerar_univariado_textual.
+MODOS_UNIVARIADO_COMPLETO = [
+    "Preservar estatísticas (paramétrico)",
+    "Preservar estatísticas (bootstrap+ruído)",
+    "Novos parâmetros",
+]
+MODO_UNIVARIADO_BOOTSTRAP_LABEL = "Preservar estatísticas (bootstrap+ruído)"
+
+# Modos do gerador bivariado (ver _criar_secao_gerador_bivariado). Colunas ordinais
+# qualitativas (texto) só aceitam o bootstrap — ver _alternar_modos_bivariado_por_colunas
+# e main_presenter.gerar_dados_bivariado.
+MODOS_BIVARIADO_COMPLETO = [
+    "Preservar correlação original (paramétrico)",
+    "Preservar correlação original (bootstrap+ruído)",
+    "Novos parâmetros",
+]
+MODO_BIVARIADO_BOOTSTRAP_LABEL = "Preservar correlação original (bootstrap+ruído)"
+
+# "Remover dados gerados" sempre restaura a(s) coluna(s) inteira(s) ao estado original —
+# não desfaz só a última geração daquele gerador específico. Se univariado e bivariado
+# gerarem para a mesma coluna, remover em um dos dois apaga também o que o outro gerou
+# nela (ver main_presenter._desfazer_merge_univariado/_desfazer_merge_bivariado).
+AVISO_REMOVER_DADOS_GERADOS = (
+    "⚠ \"Remover dados gerados\" restaura a(s) coluna(s) inteira(s) ao estado original — "
+    "se univariado e bivariado gerarem dados para a mesma coluna, remover em um dos dois "
+    "também apaga o que o outro gerou nela."
+)
 
 
 class MainView(TkinterDnD.Tk):
@@ -43,19 +95,268 @@ class MainView(TkinterDnD.Tk):
 
     # --- MONTAGEM DA INTERFACE ---
 
-    def _aplicar_estilo(self):
-        # Tema ttk mais próximo do visual nativo do Windows disponível, com fontes
-        # e paddings padronizados para toda a aplicação.
-        estilo = ttk.Style(self)
-        for tema in ("vista", "clam"):
-            if tema in estilo.theme_names():
-                estilo.theme_use(tema)
-                break
+    CINZA_ESCURO = "#1A1A1A"  # fundo geral/cabeçalho/abas não selecionadas (quase preto)
+    CINZA_PAGINA_ATIVA = "#4D4D4D"  # página inteira da aba atualmente selecionada
 
-        fonte_padrao = ("Segoe UI", 10)
+    CINZA_BOTAO = "#757575"  # cor normal dos botões
+    CINZA_BOTAO_HOVER = "#8F8F8F"  # botão sob o cursor (estado "active" do ttk)
+    CINZA_BOTAO_PRESSIONADO = "#5A5A5A"  # botão sendo clicado (estado "pressed")
+    CINZA_BOTAO_DESABILITADO = "#3A3A3A"  # botão com state="disabled"
+
+    RAIO_BOTAO = 12  # raio (em px) dos cantos arredondados dos botões
+
+    def _aplicar_estilo(self):
+        # Usa o tema "clam" (totalmente estilizável via código) em vez do "vista"
+        # nativo do Windows, pois o "vista" ignora customização de cor de
+        # fundo/abas — necessário aqui para o esquema de cinzas escuros.
+        estilo = ttk.Style(self)
+        if "clam" in estilo.theme_names():
+            estilo.theme_use("clam")
+
+        fonte_padrao = ("Noto Sans", 10)
         estilo.configure(".", font=fonte_padrao)
-        estilo.configure("TButton", padding=6)
-        estilo.configure("TLabelframe.Label", font=("Segoe UI", 10, "bold"))
+        estilo.configure("TLabelframe.Label", font=("Noto Sans", 10, "bold"))
+
+        self._aplicar_cores(estilo)
+        self._aplicar_botoes_arredondados(estilo)
+
+    def _aplicar_cores(self, estilo: ttk.Style):
+        # Esquema de cores: cinza quase preto para o fundo geral/cabeçalho/abas não
+        # selecionadas, e um cinza mais claro (mas ainda escuro) para toda a página
+        # da aba atualmente selecionada — não só o rótulo da aba. Campos de escrita
+        # (Entry/Combobox) e áreas de resultado seguem brancos.
+        cinza_escuro = self.CINZA_ESCURO
+        cinza_pagina_ativa = self.CINZA_PAGINA_ATIVA
+        texto_claro = "#FFFFFF"
+
+        self.configure(background=cinza_escuro)
+
+        for nome_estilo in ("TFrame", "TLabel", "TLabelframe", "TPanedwindow"):
+            estilo.configure(nome_estilo, background=cinza_escuro)
+
+        estilo.configure("TLabel", foreground=texto_claro)
+        estilo.configure("TLabelframe.Label", background=cinza_escuro, foreground=texto_claro)
+
+        # Variantes "Ativa.*" usadas apenas na página da aba selecionada no momento
+        # (ver _atualizar_estilo_abas), com o mesmo fundo mais claro em toda a árvore
+        # de widgets da página, não apenas no rótulo da aba.
+        estilo.configure("Ativa.TFrame", background=cinza_pagina_ativa)
+        estilo.configure("Ativa.TLabel", background=cinza_pagina_ativa, foreground=texto_claro)
+        estilo.configure("Ativa.TLabelframe", background=cinza_pagina_ativa)
+        estilo.configure("Ativa.TLabelframe.Label", background=cinza_pagina_ativa, foreground=texto_claro)
+
+        # TRadiobutton (opções de tratamento de outliers, ver _criar_opcoes_outliers):
+        # sem isso ficaria com o cinza padrão do tema "clam", destoando do fundo escuro.
+        for nome_estilo, cor_fundo in (("TRadiobutton", cinza_escuro), ("Ativa.TRadiobutton", cinza_pagina_ativa)):
+            estilo.configure(nome_estilo, background=cor_fundo, foreground=texto_claro)
+            estilo.map(nome_estilo, background=[("active", cor_fundo)], foreground=[("active", texto_claro)])
+
+        estilo.configure(
+            "TNotebook",
+            background=cinza_escuro,
+            borderwidth=0,
+        )
+        estilo.configure(
+            "TNotebook.Tab",
+            background=cinza_escuro,
+            foreground=texto_claro,
+            padding=(12, 6),
+        )
+        estilo.map(
+            "TNotebook.Tab",
+            background=[("selected", cinza_pagina_ativa)],
+            foreground=[("selected", texto_claro)],
+        )
+
+    def _criar_imagem_botao(self, cor: str, tamanho: int = 32, raio: int | None = None) -> tk.PhotoImage:
+        """Desenha um retângulo arredondado preenchido com `cor` (ttk não suporta
+        cantos arredondados nativamente). Desenha em 4x o tamanho final e reduz
+        (supersampling) para suavizar a borda, já que o Pillow não antialiasa por padrão."""
+        raio = self.RAIO_BOTAO if raio is None else raio
+        escala = 4
+        grande = tamanho * escala
+
+        imagem = Image.new("RGBA", (grande, grande), (0, 0, 0, 0))
+        ImageDraw.Draw(imagem).rounded_rectangle(
+            (0, 0, grande - 1, grande - 1), radius=raio * escala, fill=cor
+        )
+        imagem = imagem.resize((tamanho, tamanho), Image.LANCZOS)
+
+        buffer = io.BytesIO()
+        imagem.save(buffer, format="PNG")
+        return tk.PhotoImage(data=buffer.getvalue(), format="png")
+
+    def _aplicar_botoes_arredondados(self, estilo: ttk.Style):
+        """Redefine o elemento visual de fundo do estilo "TButton" (usado por todo
+        `ttk.Button` da aplicação) para uma imagem com cantos arredondados em cinza,
+        usando a técnica de 9-slice do ttk (`border=`) para que o centro estique
+        sem distorcer os cantos, não importa o tamanho do botão/texto."""
+        tamanho = 32
+        imagens = (
+            self._criar_imagem_botao(self.CINZA_BOTAO, tamanho),
+            self._criar_imagem_botao(self.CINZA_BOTAO_HOVER, tamanho),
+            self._criar_imagem_botao(self.CINZA_BOTAO_PRESSIONADO, tamanho),
+            self._criar_imagem_botao(self.CINZA_BOTAO_DESABILITADO, tamanho),
+        )
+        # PhotoImage é descartado pelo garbage collector do Python se nada referenciar
+        # o objeto — guardamos na instância da janela para mantê-las vivas.
+        self._imagens_botao_arredondado = imagens
+        img_normal, img_hover, img_pressionado, img_desabilitado = imagens
+
+        if "Cinza.button" not in estilo.element_names():
+            estilo.element_create(
+                "Cinza.button",
+                "image",
+                img_normal,
+                ("disabled", img_desabilitado),
+                ("pressed", img_pressionado),
+                ("active", img_hover),
+                border=self.RAIO_BOTAO,
+                sticky="nsew",
+            )
+
+        estilo.layout(
+            "TButton",
+            [
+                (
+                    "Cinza.button",
+                    {
+                        "sticky": "nsew",
+                        "children": [
+                            (
+                                "Button.padding",
+                                {"sticky": "nsew", "children": [("Button.label", {"sticky": "nsew"})]},
+                            )
+                        ],
+                    },
+                )
+            ],
+        )
+
+        estilo.configure("TButton", padding=(16, 8), foreground="#FFFFFF", anchor="center")
+        estilo.map("TButton", foreground=[("disabled", "#AAAAAA")])
+
+        # "Ajuda.TButton" (botões "?"): imagem arredondada própria, bem menor que a dos
+        # botões normais (raio e tamanho menores), para parecer um ícone compacto no
+        # canto da página — não um botão de ação comum.
+        tamanho_ajuda = 18
+        raio_ajuda = 5
+        imagens_ajuda = (
+            self._criar_imagem_botao(self.CINZA_BOTAO, tamanho_ajuda, raio_ajuda),
+            self._criar_imagem_botao(self.CINZA_BOTAO_HOVER, tamanho_ajuda, raio_ajuda),
+            self._criar_imagem_botao(self.CINZA_BOTAO_PRESSIONADO, tamanho_ajuda, raio_ajuda),
+            self._criar_imagem_botao(self.CINZA_BOTAO_DESABILITADO, tamanho_ajuda, raio_ajuda),
+        )
+        self._imagens_botao_ajuda = imagens_ajuda
+        img_normal_ajuda, img_hover_ajuda, img_pressionado_ajuda, img_desabilitado_ajuda = imagens_ajuda
+
+        if "CinzaAjuda.button" not in estilo.element_names():
+            estilo.element_create(
+                "CinzaAjuda.button",
+                "image",
+                img_normal_ajuda,
+                ("disabled", img_desabilitado_ajuda),
+                ("pressed", img_pressionado_ajuda),
+                ("active", img_hover_ajuda),
+                border=raio_ajuda,
+                sticky="nsew",
+            )
+
+        estilo.layout(
+            "Ajuda.TButton",
+            [
+                (
+                    "CinzaAjuda.button",
+                    {
+                        "sticky": "nsew",
+                        "children": [
+                            (
+                                "Button.padding",
+                                {"sticky": "nsew", "children": [("Button.label", {"sticky": "nsew"})]},
+                            )
+                        ],
+                    },
+                )
+            ],
+        )
+        estilo.configure(
+            "Ajuda.TButton", padding=0, font=("Noto Sans", 8, "bold"), foreground="#FFFFFF", anchor="center"
+        )
+
+    def _atualizar_estilo_abas(self, event=None):
+        """Aplica o cinza de "página ativa" (estilos Ativa.*) a toda a árvore de
+        widgets da aba atualmente selecionada no notebook, e o cinza-escuro padrão
+        às demais — chamado na montagem inicial, a cada troca de aba e sempre que
+        conteúdo dinâmico é adicionado à aba atual (ver _empilhar_pergunta)."""
+        if not hasattr(self, "notebook"):
+            return
+
+        aba_selecionada = self.notebook.select()
+        for aba_id in self.notebook.tabs():
+            frame = self.notebook.nametowidget(aba_id)
+            ativa = aba_id == aba_selecionada
+            frame.configure(style="Ativa.TFrame" if ativa else "TFrame")
+            self._aplicar_estilo_pagina(frame, ativa)
+
+    def _aplicar_estilo_pagina(self, widget, ativa: bool):
+        # Recursivo: troca o `style` de todo Frame/Labelframe/Label ttk dentro de
+        # `widget` entre a variante padrão e a variante "Ativa.*". Entry, Combobox,
+        # Button e widgets tk simples (ex.: a área de drag-and-drop) não são tocados
+        # — exceto o tk.Canvas usado pelas abas roláveis (ver _criar_aba_rolavel),
+        # que não é um widget ttk e por isso precisa ter o fundo setado manualmente.
+        frame_style = "Ativa.TFrame" if ativa else "TFrame"
+        label_style = "Ativa.TLabel" if ativa else "TLabel"
+        labelframe_style = "Ativa.TLabelframe" if ativa else "TLabelframe"
+        radiobutton_style = "Ativa.TRadiobutton" if ativa else "TRadiobutton"
+        cor_fundo = self.CINZA_PAGINA_ATIVA if ativa else self.CINZA_ESCURO
+
+        for child in widget.winfo_children():
+            if isinstance(child, ttk.Labelframe):
+                child.configure(style=labelframe_style)
+            elif isinstance(child, ttk.Radiobutton):
+                child.configure(style=radiobutton_style)
+            elif isinstance(child, ttk.Label):
+                child.configure(style=label_style)
+            elif isinstance(child, ttk.Frame):
+                child.configure(style=frame_style)
+            elif isinstance(child, tk.Canvas):
+                child.configure(background=cor_fundo)
+
+            self._aplicar_estilo_pagina(child, ativa)
+
+    def _criar_aba_rolavel(self, notebook: ttk.Notebook, texto: str) -> ttk.Frame:
+        """Cria uma aba com rolagem vertical (canvas + scrollbar): usada quando o
+        conteúdo pode ficar mais alto que a área visível da janela (ex.: "Geradores",
+        que empilha as seções univariada e bivariada). Retorna o frame interno onde
+        o conteúdo da aba deve ser efetivamente montado."""
+        aba_externa = ttk.Frame(notebook)
+        notebook.add(aba_externa, text=texto)
+
+        canvas = tk.Canvas(aba_externa, highlightthickness=0, borderwidth=0)
+        scrollbar = ttk.Scrollbar(aba_externa, orient=tk.VERTICAL, command=canvas.yview)
+        canvas.configure(yscrollcommand=scrollbar.set)
+
+        scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
+        canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+
+        aba_interna = ttk.Frame(canvas, padding="15")
+        janela_interna = canvas.create_window((0, 0), window=aba_interna, anchor="nw")
+
+        def _atualizar_regiao_rolagem(event=None):
+            canvas.configure(scrollregion=canvas.bbox("all"))
+
+        def _ajustar_largura_interna(event):
+            canvas.itemconfigure(janela_interna, width=event.width)
+
+        def _rolar_com_roda(event):
+            canvas.yview_scroll(int(-1 * (event.delta / 120)), "units")
+
+        aba_interna.bind("<Configure>", _atualizar_regiao_rolagem)
+        canvas.bind("<Configure>", _ajustar_largura_interna)
+        canvas.bind("<Enter>", lambda e: canvas.bind_all("<MouseWheel>", _rolar_com_roda))
+        canvas.bind("<Leave>", lambda e: canvas.unbind_all("<MouseWheel>"))
+
+        return aba_interna
 
 
     def criar_interface(self):
@@ -84,11 +385,37 @@ class MainView(TkinterDnD.Tk):
         self._criar_aba_graficos(self.notebook)
         self._criar_area_resultado(frame_resultado)
 
+        self.notebook.bind("<<NotebookTabChanged>>", self._atualizar_estilo_abas)
+        self._atualizar_estilo_abas()
+
+
+    @staticmethod
+    def _mostrar_ajuda_texto(titulo: str, texto: str):
+        # Handler comum a todos os botões "?" (tanto o de cada aba quanto os das seções
+        # do gerador univariado/bivariado) — só uma janela de mensagem informativa.
+        messagebox.showinfo(titulo, texto)
+
+
+    def _criar_botao_ajuda_secao(self, frame, titulo: str, texto_ajuda: str):
+        """Sobrepõe um pequeno botão "?" no canto superior direito de `frame` (via
+        `place`, para não interferir no layout dos campos internos) — usado tanto no
+        canto de cada aba (ver TEXTOS_AJUDA_ABA) quanto nas seções "Gerador Univariado"/
+        "Gerador Bivariado", que têm lógica própria dentro da mesma aba "Geradores" e
+        por isso merecem uma ajuda específica de cada uma em vez da ajuda geral da aba."""
+        ttk.Button(
+            frame,
+            text="?",
+            width=1,
+            style="Ajuda.TButton",
+            command=lambda: self._mostrar_ajuda_texto(titulo, texto_ajuda),
+        ).place(relx=1.0, x=0, y=0, anchor="ne")
+
 
     def _criar_aba_arquivo(self, notebook: ttk.Notebook):
         # Monta a aba "Entrada por Arquivo": instrução, área de drag-and-drop e botão "Processar Arquivo".
         aba_arquivo = ttk.Frame(notebook, padding="15")
         notebook.add(aba_arquivo, text="Entrada por Arquivo")
+        self._criar_botao_ajuda_secao(aba_arquivo, "Entrada por Arquivo", TEXTOS_AJUDA_ABA["Entrada por Arquivo"])
 
         ttk.Label(
             aba_arquivo,
@@ -96,11 +423,35 @@ class MainView(TkinterDnD.Tk):
         ).pack(anchor=tk.W, pady=(0, 10))
 
         self._criar_area_drag_and_drop(aba_arquivo)
+        self._criar_opcoes_outliers(aba_arquivo)
 
         ttk.Button(
             aba_arquivo,
             text="Processar Arquivo",
             command=self.processar_entrada_arquivo,
+        ).pack(anchor=tk.W)
+
+
+    def _criar_opcoes_outliers(self, aba_arquivo: ttk.Frame):
+        # Escolha do usuário (antes de processar o arquivo) entre limitar (clip) ou
+        # remover outliers na limpeza automática — ver funcoes_limpeza.tratar_valores_fora_de_faixa.
+        self.var_modo_outliers = tk.StringVar(value="limitar")
+
+        frame = ttk.LabelFrame(aba_arquivo, text=" Tratamento de outliers (valores fora da faixa do IQR) ", padding=10)
+        frame.pack(fill=tk.X, pady=(0, 15))
+
+        ttk.Radiobutton(
+            frame,
+            text="Limitar aos limites aceitáveis (não descarta a linha)",
+            value="limitar",
+            variable=self.var_modo_outliers,
+        ).pack(anchor=tk.W)
+
+        ttk.Radiobutton(
+            frame,
+            text="Remover a linha inteira",
+            value="remover",
+            variable=self.var_modo_outliers,
         ).pack(anchor=tk.W)
 
 
@@ -119,7 +470,7 @@ class MainView(TkinterDnD.Tk):
         self.lbl_arquivo = tk.Label(
             self.frame_dnd,
             text="Arraste o arquivo aqui\nou clique no botão abaixo",
-            font=("Arial", 10, "italic"),
+            font=("Noto Sans", 10, "italic"),
             justify=tk.CENTER,
         )
         self.lbl_arquivo.pack(pady=10)
@@ -140,6 +491,7 @@ class MainView(TkinterDnD.Tk):
         # colunas ordinais) só é preenchido por iniciar_perguntas() após processar um arquivo.
         self.aba_perguntas = ttk.Frame(notebook, padding="15")
         notebook.add(self.aba_perguntas, text="Perguntas")
+        self._criar_botao_ajuda_secao(self.aba_perguntas, "Perguntas", TEXTOS_AJUDA_ABA["Perguntas"])
 
         self.frame_perguntas = ttk.Frame(self.aba_perguntas)
         self.frame_perguntas.pack(fill=tk.BOTH, expand=True)
@@ -147,7 +499,7 @@ class MainView(TkinterDnD.Tk):
         ttk.Label(
             self.frame_perguntas,
             text='Processe um arquivo na aba "Entrada por Arquivo" para começar.',
-            font=("Arial", 10, "italic"),
+            font=("Noto Sans", 10, "italic"),
         ).pack(anchor=tk.W)
 
 
@@ -155,6 +507,7 @@ class MainView(TkinterDnD.Tk):
         # Monta a aba "Separatrizes": combos de coluna/tipo, campo de valor e botão de consulta.
         aba = ttk.Frame(notebook, padding="15")
         notebook.add(aba, text="Separatrizes")
+        self._criar_botao_ajuda_secao(aba, "Separatrizes", TEXTOS_AJUDA_ABA["Separatrizes"])
 
         ttk.Label(
             aba, text="Consulte em qual região (quartil/decil/percentil) um valor está:"
@@ -185,11 +538,11 @@ class MainView(TkinterDnD.Tk):
         )
         self.btn_consultar_regiao.pack(anchor=tk.W, pady=(15, 5))
 
-        self.lbl_resultado_regiao = ttk.Label(aba, text="", wraplength=480, font=("Segoe UI", 10, "bold"))
+        self.lbl_resultado_regiao = ttk.Label(aba, text="", wraplength=480, font=("Noto Sans", 10, "bold"))
         self.lbl_resultado_regiao.pack(anchor=tk.W, pady=(0, 10))
 
         self.lbl_formula_separatriz = ttk.Label(
-            aba, text="", wraplength=480, foreground="#555555", font=("Segoe UI", 8)
+            aba, text="", wraplength=480, foreground="#CCCCCC", font=("Noto Sans", 8)
         )
         self.lbl_formula_separatriz.pack(anchor=tk.W)
 
@@ -260,6 +613,7 @@ class MainView(TkinterDnD.Tk):
         # Monta a aba "Gráficos": combo de seleção, botão para abrir a pasta e área de preview da imagem.
         aba = ttk.Frame(notebook, padding="15")
         notebook.add(aba, text="Gráficos")
+        self._criar_botao_ajuda_secao(aba, "Gráficos", TEXTOS_AJUDA_ABA["Gráficos"])
 
         frame_topo = ttk.Frame(aba)
         frame_topo.pack(fill=tk.X, pady=(0, 10))
@@ -308,6 +662,7 @@ class MainView(TkinterDnD.Tk):
         # Monta a aba "Correlação": combos de coluna X/Y, botão de cálculo e, abaixo, o campo de previsão de Y.
         aba = ttk.Frame(notebook, padding="15")
         notebook.add(aba, text="Correlação")
+        self._criar_botao_ajuda_secao(aba, "Correlação", TEXTOS_AJUDA_ABA["Correlação"])
 
         ttk.Label(
             aba, text="Calcule a correlação e a regressão linear entre duas colunas numéricas:"
@@ -333,7 +688,7 @@ class MainView(TkinterDnD.Tk):
         self.lbl_resultado_correlacao.pack(anchor=tk.W, pady=(0, 5))
 
         self.lbl_formula_correlacao = ttk.Label(
-            aba, text="", wraplength=480, foreground="#555555", font=("Segoe UI", 8)
+            aba, text="", wraplength=480, foreground="#CCCCCC", font=("Noto Sans", 8)
         )
         self.lbl_formula_correlacao.pack(anchor=tk.W, pady=(0, 15))
 
@@ -351,7 +706,7 @@ class MainView(TkinterDnD.Tk):
         )
         self.btn_prever.grid(row=0, column=2, padx=(10, 0))
 
-        self.lbl_resultado_previsao = ttk.Label(aba, text="", font=("Arial", 10, "bold"))
+        self.lbl_resultado_previsao = ttk.Label(aba, text="", font=("Noto Sans", 10, "bold"))
         self.lbl_resultado_previsao.pack(anchor=tk.W, pady=(10, 0))
 
 
@@ -419,8 +774,10 @@ class MainView(TkinterDnD.Tk):
 
     def _criar_aba_geradores(self, notebook: ttk.Notebook):
         # Monta a aba "Geradores": seção univariada seguida da seção bivariada.
-        aba = ttk.Frame(notebook, padding="15")
-        notebook.add(aba, text="Geradores")
+        # Com rolagem (ver _criar_aba_rolavel) porque as duas seções juntas costumam
+        # ficar mais altas que a área visível da janela, deixando os últimos campos
+        # e botões (do gerador bivariado) inacessíveis sem ela.
+        aba = self._criar_aba_rolavel(notebook, "Geradores")
 
         self._criar_secao_gerador_univariado(aba)
         ttk.Separator(aba, orient="horizontal").pack(fill=tk.X, pady=15)
@@ -431,21 +788,19 @@ class MainView(TkinterDnD.Tk):
         # Monta o painel "Gerador Univariado": coluna de origem, modo, campos de média/desvio-alvo e N.
         frame = ttk.LabelFrame(aba, text=" Gerador Univariado ", padding=10)
         frame.pack(fill=tk.X)
+        self._criar_botao_ajuda_secao(frame, "Gerador Univariado", GLOSSARIO_TEXTOS["gerador_univariado"])
 
         ttk.Label(frame, text="Coluna de origem:").grid(row=0, column=0, sticky=tk.W, pady=3)
         self.combo_coluna_origem_gerador = ttk.Combobox(frame, state="disabled", width=22)
         self.combo_coluna_origem_gerador.grid(row=0, column=1, padx=(10, 0))
+        self.combo_coluna_origem_gerador.bind("<<ComboboxSelected>>", self._alternar_modos_univariado_por_coluna)
 
         ttk.Label(frame, text="Modo:").grid(row=1, column=0, sticky=tk.W, pady=3)
         self.combo_modo_univariado = ttk.Combobox(
             frame,
             state="disabled",
             width=35,
-            values=[
-                "Preservar estatísticas (paramétrico)",
-                "Preservar estatísticas (bootstrap+ruído)",
-                "Novos parâmetros",
-            ],
+            values=MODOS_UNIVARIADO_COMPLETO,
         )
         self.combo_modo_univariado.grid(row=1, column=1, columnspan=2, padx=(10, 0), sticky=tk.W)
         self.combo_modo_univariado.bind("<<ComboboxSelected>>", self._alternar_campos_univariado)
@@ -479,34 +834,46 @@ class MainView(TkinterDnD.Tk):
         )
         self.btn_remover_gerado_univariado.grid(row=5, column=1, pady=(10, 0), sticky=tk.W)
 
+        ttk.Label(
+            frame,
+            text=AVISO_REMOVER_DADOS_GERADOS,
+            wraplength=480,
+            foreground="#CCCCCC",
+            font=("Noto Sans", 8, "italic"),
+            justify=tk.LEFT,
+        ).grid(row=6, column=0, columnspan=3, sticky=tk.W, pady=(5, 0))
+
         self.lbl_resultado_gerador_univariado = ttk.Label(frame, text="", wraplength=480, justify=tk.LEFT)
-        self.lbl_resultado_gerador_univariado.grid(row=6, column=0, columnspan=3, sticky=tk.W, pady=(10, 0))
+        self.lbl_resultado_gerador_univariado.grid(row=7, column=0, columnspan=3, sticky=tk.W, pady=(10, 0))
 
         self.lbl_formula_gerador_univariado = ttk.Label(
-            frame, text="", wraplength=480, foreground="#555555", font=("Segoe UI", 8)
+            frame, text="", wraplength=480, foreground="#CCCCCC", font=("Noto Sans", 8)
         )
-        self.lbl_formula_gerador_univariado.grid(row=7, column=0, columnspan=3, sticky=tk.W, pady=(5, 0))
+        self.lbl_formula_gerador_univariado.grid(row=8, column=0, columnspan=3, sticky=tk.W, pady=(5, 0))
 
 
     def _criar_secao_gerador_bivariado(self, aba: ttk.Frame):
         # Monta o painel "Gerador Bivariado": colunas X/Y, modo, campos de médias/desvios/correlação-alvo e N.
         frame = ttk.LabelFrame(aba, text=" Gerador Bivariado ", padding=10)
         frame.pack(fill=tk.X)
+        self._criar_botao_ajuda_secao(frame, "Gerador Bivariado", GLOSSARIO_TEXTOS["gerador_bivariado"])
 
         ttk.Label(frame, text="Coluna X:").grid(row=0, column=0, sticky=tk.W, pady=3)
         self.combo_coluna_x_gerador = ttk.Combobox(frame, state="disabled", width=22)
         self.combo_coluna_x_gerador.grid(row=0, column=1, padx=(10, 0))
+        self.combo_coluna_x_gerador.bind("<<ComboboxSelected>>", self._alternar_modos_bivariado_por_colunas)
 
         ttk.Label(frame, text="Coluna Y:").grid(row=1, column=0, sticky=tk.W, pady=3)
         self.combo_coluna_y_gerador = ttk.Combobox(frame, state="disabled", width=22)
         self.combo_coluna_y_gerador.grid(row=1, column=1, padx=(10, 0))
+        self.combo_coluna_y_gerador.bind("<<ComboboxSelected>>", self._alternar_modos_bivariado_por_colunas)
 
         ttk.Label(frame, text="Modo:").grid(row=2, column=0, sticky=tk.W, pady=3)
         self.combo_modo_bivariado = ttk.Combobox(
             frame,
             state="disabled",
             width=35,
-            values=["Preservar correlação original", "Novos parâmetros"],
+            values=MODOS_BIVARIADO_COMPLETO,
         )
         self.combo_modo_bivariado.grid(row=2, column=1, columnspan=2, padx=(10, 0), sticky=tk.W)
         self.combo_modo_bivariado.bind("<<ComboboxSelected>>", self._alternar_campos_bivariado)
@@ -541,13 +908,41 @@ class MainView(TkinterDnD.Tk):
         )
         self.btn_remover_gerado_bivariado.grid(row=9, column=1, pady=(10, 0), sticky=tk.W)
 
+        ttk.Label(
+            frame,
+            text=AVISO_REMOVER_DADOS_GERADOS,
+            wraplength=480,
+            foreground="#CCCCCC",
+            font=("Noto Sans", 8, "italic"),
+            justify=tk.LEFT,
+        ).grid(row=10, column=0, columnspan=3, sticky=tk.W, pady=(5, 0))
+
         self.lbl_resultado_gerador_bivariado = ttk.Label(frame, text="", wraplength=480, justify=tk.LEFT)
-        self.lbl_resultado_gerador_bivariado.grid(row=10, column=0, columnspan=3, sticky=tk.W, pady=(10, 0))
+        self.lbl_resultado_gerador_bivariado.grid(row=11, column=0, columnspan=3, sticky=tk.W, pady=(10, 0))
 
         self.lbl_formula_gerador_bivariado = ttk.Label(
-            frame, text="", wraplength=480, foreground="#555555", font=("Segoe UI", 8)
+            frame, text="", wraplength=480, foreground="#CCCCCC", font=("Noto Sans", 8)
         )
-        self.lbl_formula_gerador_bivariado.grid(row=11, column=0, columnspan=3, sticky=tk.W, pady=(5, 0))
+        self.lbl_formula_gerador_bivariado.grid(row=12, column=0, columnspan=3, sticky=tk.W, pady=(5, 0))
+
+
+    def _alternar_modos_univariado_por_coluna(self, event=None):
+        """Restringe o combo "Modo" para só "bootstrap+ruído" quando a coluna de origem
+        escolhida é ordinal qualitativa (texto) — os demais modos pressupõem uma escala
+        contínua que uma categoria ordinal não tem (ver main_presenter._gerar_univariado_textual).
+        Para qualquer outra coluna, libera os três modos normalmente."""
+        coluna = self.combo_coluna_origem_gerador.get()
+        somente_bootstrap = coluna in getattr(self, "colunas_somente_bootstrap_gerador", set())
+
+        if somente_bootstrap:
+            self.combo_modo_univariado.config(values=[MODO_UNIVARIADO_BOOTSTRAP_LABEL], state="disabled")
+            self.combo_modo_univariado.set(MODO_UNIVARIADO_BOOTSTRAP_LABEL)
+        else:
+            self.combo_modo_univariado.config(values=MODOS_UNIVARIADO_COMPLETO, state="readonly")
+            if self.combo_modo_univariado.get() not in MODOS_UNIVARIADO_COMPLETO:
+                self.combo_modo_univariado.current(0)
+
+        self._alternar_campos_univariado()
 
 
     def _alternar_campos_univariado(self, event=None):
@@ -570,6 +965,26 @@ class MainView(TkinterDnD.Tk):
             "entry_media_y_gerador", "entry_desvio_y_gerador", "entry_correlacao_gerador",
         ):
             getattr(self, nome_atributo).config(state=estado)
+
+
+    def _alternar_modos_bivariado_por_colunas(self, event=None):
+        """Restringe o combo "Modo" do bivariado para só "bootstrap+ruído" quando X ou Y
+        é ordinal qualitativa (texto) — mesma lógica de _alternar_modos_univariado_por_coluna,
+        mas aqui checando as duas colunas (qualquer uma sendo textual já restringe)."""
+        colunas_somente_bootstrap = getattr(self, "colunas_somente_bootstrap_bivariado", set())
+        x = self.combo_coluna_x_gerador.get()
+        y = self.combo_coluna_y_gerador.get()
+        somente_bootstrap = x in colunas_somente_bootstrap or y in colunas_somente_bootstrap
+
+        if somente_bootstrap:
+            self.combo_modo_bivariado.config(values=[MODO_BIVARIADO_BOOTSTRAP_LABEL], state="disabled")
+            self.combo_modo_bivariado.set(MODO_BIVARIADO_BOOTSTRAP_LABEL)
+        else:
+            self.combo_modo_bivariado.config(values=MODOS_BIVARIADO_COMPLETO, state="readonly")
+            if self.combo_modo_bivariado.get() not in MODOS_BIVARIADO_COMPLETO:
+                self.combo_modo_bivariado.current(0)
+
+        self._alternar_campos_bivariado()
 
 
     def _gerar_univariado(self):
@@ -632,24 +1047,29 @@ class MainView(TkinterDnD.Tk):
             self.controller.remover_dados_gerados_bivariado()
 
 
-    def habilitar_gerador_univariado(self, colunas: list[str]):
+    def habilitar_gerador_univariado(self, colunas: list[str], colunas_somente_bootstrap: list[str] | None = None):
         # Chamado pelo controller após processar um arquivo (ou gerar/remover dados):
         # popula o combo de coluna de origem e libera os campos do gerador univariado.
+        # `colunas_somente_bootstrap` são as ordinais qualitativas (texto) — ver
+        # _alternar_modos_univariado_por_coluna.
+        self.colunas_somente_bootstrap_gerador = set(colunas_somente_bootstrap or [])
+
         self.combo_coluna_origem_gerador.config(values=colunas, state="readonly" if colunas else "disabled")
         if colunas:
             self.combo_coluna_origem_gerador.current(0)
 
-        self.combo_modo_univariado.config(state="readonly")
-        self.combo_modo_univariado.current(0)
         self.entry_n_gerador.config(state="normal")
         self.btn_gerar_univariado.config(state="normal")
         self.btn_remover_gerado_univariado.config(state="disabled")
-        self._alternar_campos_univariado()
+        self._alternar_modos_univariado_por_coluna()
 
 
-    def habilitar_gerador_bivariado(self, colunas: list[str]):
-        # Chamado pelo controller quando há ao menos 2 colunas numéricas disponíveis:
-        # popula os combos de X/Y e libera os campos do gerador bivariado.
+    def habilitar_gerador_bivariado(self, colunas: list[str], colunas_somente_bootstrap: list[str] | None = None):
+        # Chamado pelo controller quando há ao menos 2 colunas disponíveis (numéricas e/ou
+        # ordinais qualitativas): popula os combos de X/Y e libera os campos do gerador
+        # bivariado. `colunas_somente_bootstrap` são as ordinais qualitativas (texto) — ver
+        # _alternar_modos_bivariado_por_colunas.
+        self.colunas_somente_bootstrap_bivariado = set(colunas_somente_bootstrap or [])
         estado = "readonly" if colunas else "disabled"
 
         self.combo_coluna_x_gerador.config(values=colunas, state=estado)
@@ -658,13 +1078,10 @@ class MainView(TkinterDnD.Tk):
             self.combo_coluna_x_gerador.current(0)
             self.combo_coluna_y_gerador.current(min(1, len(colunas) - 1))
 
-        self.combo_modo_bivariado.config(state="readonly" if colunas else "disabled")
-        if colunas:
-            self.combo_modo_bivariado.current(0)
-
         self.entry_n_bivariado.config(state="normal" if colunas else "disabled")
         self.btn_gerar_bivariado.config(state="normal" if colunas else "disabled")
         self.btn_remover_gerado_bivariado.config(state="disabled")
+        self._alternar_modos_bivariado_por_colunas()
         self._alternar_campos_bivariado()
 
 
@@ -703,6 +1120,7 @@ class MainView(TkinterDnD.Tk):
         # Monta a aba "Detector": combos de coluna, botões de detecção e área de texto do resultado.
         aba = ttk.Frame(notebook, padding="15")
         notebook.add(aba, text="Detector")
+        self._criar_botao_ajuda_secao(aba, "Detector", TEXTOS_AJUDA_ABA["Detector"])
 
         ttk.Label(
             aba, text="Analise uma coluna em busca de indícios de dados artificiais:"
@@ -750,7 +1168,7 @@ class MainView(TkinterDnD.Tk):
         self.btn_testar_dados_gerados_bivariado.pack(side=tk.LEFT, padx=(10, 0))
 
         self.txt_resultado_detector = scrolledtext.ScrolledText(
-            aba, font=("Arial", 9), wrap=tk.WORD, height=12, bd=1, relief="solid"
+            aba, font=("Noto Sans", 9), wrap=tk.WORD, height=12, bd=1, relief="solid"
         )
         self.txt_resultado_detector.pack(fill=tk.BOTH, expand=True)
         self.txt_resultado_detector.insert(tk.END, "Nenhuma análise realizada ainda.")
@@ -810,7 +1228,7 @@ class MainView(TkinterDnD.Tk):
     def _criar_area_resultado(self, frame_resultado: ttk.Frame):
         # Monta o painel direito: área de texto com o resultado da análise e o botão "Salvar relatório".
         ttk.Label(
-            frame_resultado, text="Resultado:", font=("Segoe UI", 10, "bold")
+            frame_resultado, text="Resultado:", font=("Noto Sans", 10, "bold")
         ).pack(anchor=tk.W, pady=(5, 5))
 
         self.txt_resultado = scrolledtext.ScrolledText(
@@ -905,6 +1323,7 @@ class MainView(TkinterDnD.Tk):
         # voltar e corrigir uma resposta anterior (ver _voltar_pergunta).
         frame_pergunta.pack(fill=tk.X, pady=(0, 10), anchor=tk.N)
         self.pilha_perguntas.append(frame_pergunta)
+        self._atualizar_estilo_abas()
 
 
     def _voltar_pergunta(self, frame_atual: ttk.Frame):
@@ -939,8 +1358,8 @@ class MainView(TkinterDnD.Tk):
                 "satisfação: Baixa < Média < Alta)."
             ),
             wraplength=480,
-            foreground="#555555",
-            font=("Segoe UI", 8, "italic"),
+            foreground="#CCCCCC",
+            font=("Noto Sans", 8, "italic"),
             justify=tk.LEFT,
         ).pack(anchor=tk.W, pady=(0, 8))
 
@@ -1132,7 +1551,7 @@ class MainView(TkinterDnD.Tk):
         nome_arquivo = os.path.basename(caminho)
         self.lbl_arquivo.config(
             text=f"Arquivo selecionado:\n{nome_arquivo}",
-            font=("Arial", 10, "bold"),
+            font=("Noto Sans", 10, "bold"),
         )
 
 
@@ -1147,7 +1566,7 @@ class MainView(TkinterDnD.Tk):
             )
             return
 
-        self.controller.processar_entrada_arquivo(self.caminho_arquivo)
+        self.controller.processar_entrada_arquivo(self.caminho_arquivo, self.var_modo_outliers.get())
 
 
     def exibir_resultado(self, texto: str):

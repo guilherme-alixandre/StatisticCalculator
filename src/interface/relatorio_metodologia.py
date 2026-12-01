@@ -59,9 +59,10 @@ GLOSSARIO_TEXTOS: dict[str, str] = {
     "limpeza": (
         "Antes de qualquer cálculo, o programa arruma a base: tira linhas repetidas, preenche "
         "espaços vazios com um valor razoável (a mediana ou a categoria mais comum, dependendo "
-        "do tipo de coluna) e \"poda\" valores absurdamente fora do padrão (outliers) para os "
-        "limites aceitáveis — isso evita que erros de digitação ou falhas na coleta distorçam os "
-        "resultados."
+        "do tipo de coluna) e trata valores absurdamente fora do padrão (outliers), do jeito que "
+        "o usuário escolher na aba \"Entrada por Arquivo\": \"limitando-os\" aos limites aceitáveis "
+        "sem descartar a linha, ou removendo inteiramente as linhas com esses valores — isso evita "
+        "que erros de digitação ou falhas na coleta distorçam os resultados."
     ),
     "frequencias": (
         "A tabela de frequência mostra quantas vezes cada valor (ou faixa de valores, no caso "
@@ -124,14 +125,22 @@ GLOSSARIO_TEXTOS: dict[str, str] = {
         "artificiais para uma coluna já existente — preservando a média e o desvio padrão "
         "originais (de forma paramétrica ou por reamostragem com pequeno ruído), ou perseguindo "
         "uma nova média/desvio-alvo informados pelo usuário para a coluna combinada "
-        "(originais + novos). Serve para simular um aumento de amostra de forma realista."
+        "(originais + novos). Serve para simular um aumento de amostra de forma realista. Para "
+        "colunas ordinais qualitativas (texto, com a ordem de categorias informada nas "
+        "perguntas), só o modo de reamostragem está disponível: as categorias são codificadas "
+        "pela ordem informada, reamostradas, e traduzidas de volta para a palavra correspondente "
+        "— o modo paramétrico não se aplica, pois pressupõe uma escala contínua que uma "
+        "categoria ordinal não tem."
     ),
     "gerador_bivariado": (
-        "O gerador bivariado faz o mesmo que o univariado, mas para um par de colunas "
-        "numéricas ao mesmo tempo, preservando (ou definindo como meta) não só as médias e "
-        "desvios de cada uma, mas também a correlação entre elas — ou seja, os pares novos "
-        "continuam \"se comportando\" de forma parecida com a relação observada (ou desejada) "
-        "entre as duas variáveis originais."
+        "O gerador bivariado faz o mesmo que o univariado, mas para um par de colunas ao "
+        "mesmo tempo, preservando (ou definindo como meta) não só as médias e desvios de "
+        "cada uma, mas também a correlação entre elas — ou seja, os pares novos continuam "
+        "\"se comportando\" de forma parecida com a relação observada (ou desejada) entre "
+        "as duas variáveis originais. Além do modo paramétrico (Normal conjunta) e do modo "
+        "\"novos parâmetros\", há um modo de reamostragem (bootstrap+ruído) que sorteia pares "
+        "completos da base original — por isso serve até para colunas ordinais qualitativas "
+        "(texto, com a ordem de categorias informada nas perguntas), que só aceitam esse modo."
     ),
     "detector": (
         "O detector aplica heurísticas simples que costumam indicar dados fabricados \"na mão\" "
@@ -174,8 +183,9 @@ METODOLOGIA_TEXTOS: dict[str, str] = {
         "Limpeza automática aplicada a toda a base antes de qualquer análise: remoção de linhas "
         "duplicadas; preenchimento de valores faltantes (mediana para colunas numéricas, moda "
         "para colunas categóricas); e tratamento de valores fora de faixa pela regra do IQR "
-        "(limites = Q1-1,5·IQR e Q3+1,5·IQR), com os valores fora desses limites ajustados "
-        "(clip) para o limite mais próximo."
+        "(limites = Q1-1,5·IQR e Q3+1,5·IQR) — o usuário escolhe, antes de processar o arquivo, "
+        "entre limitar (clip) os valores fora desses limites para o limite mais próximo (sem "
+        "descartar a linha) ou remover inteiramente as linhas com ao menos um valor fora da faixa."
     ),
     "frequencias": (
         "Frequência absoluta (contagem de cada valor), relativa (absoluta/n·100), acumulada "
@@ -235,16 +245,25 @@ METODOLOGIA_TEXTOS: dict[str, str] = {
         "com pequeno ruído gaussiano somado a cada valor reamostrado. Quando o usuário define "
         "novos parâmetros-alvo, o sistema resolve algebricamente a média/desvio que os N valores "
         "novos precisam ter para que a coluna combinada (originais + novos) atinja exatamente a "
-        "meta informada."
+        "meta informada. Para colunas ordinais qualitativas (texto), o mesmo bootstrap é aplicado "
+        "sobre as categorias codificadas pela ordem informada (posição 0, 1, 2...); cada posição "
+        "gerada é arredondada para o nível válido mais próximo e traduzida de volta para a "
+        "categoria correspondente — os demais modos ficam indisponíveis, por exigirem uma escala "
+        "contínua que uma categoria ordinal não tem."
     ),
     "gerador_bivariado": (
-        "Geração de dados artificiais bivariados por decomposição de Cholesky: a partir de duas "
-        "normais padrão independentes Z1,Z2, calcula-se X=μx+σx·Z1 e "
-        "Y=μy+σy·(r·Z1+√(1-r²)·Z2), produzindo um par com médias, desvios e correlação alvo "
-        "aproximados. No modo \"preservar correlação original\", esses parâmetros-alvo são os "
-        "medidos nos dados originais; no modo \"novos parâmetros\", o sistema resolve "
-        "algebricamente a média/desvio/correlação que os N pares novos precisam ter para que as "
-        "colunas combinadas atinjam exatamente a meta informada."
+        "Geração de dados artificiais bivariados por um de três modos. Paramétrico e \"novos "
+        "parâmetros\" usam decomposição de Cholesky: a partir de duas normais padrão "
+        "independentes Z1,Z2, calcula-se X=μx+σx·Z1 e Y=μy+σy·(r·Z1+√(1-r²)·Z2), produzindo um "
+        "par com médias, desvios e correlação alvo aproximados — no paramétrico, esses "
+        "parâmetros-alvo são os medidos nos dados originais; em \"novos parâmetros\", o sistema "
+        "resolve algebricamente a média/desvio/correlação que os N pares novos precisam ter para "
+        "que as colunas combinadas atinjam exatamente a meta informada. O modo bootstrap+ruído "
+        "sorteia o mesmo índice de linha para X e Y (nunca separadamente) entre os pares "
+        "originais, somando um pequeno ruído gaussiano independente a cada dimensão — preserva a "
+        "relação real sem presumir Normal conjunta, e é o único aplicável quando X ou Y é "
+        "ordinal qualitativa (as posições codificadas pela ordem informada são reamostradas e "
+        "traduzidas de volta para a categoria correspondente)."
     ),
     "detector": (
         "Detector de dados artificiais com 6 heurísticas simples (sem testes estatísticos formais): "
@@ -278,6 +297,7 @@ METODOLOGIA_FUNCOES: dict[str, list[Callable]] = {
         funcoes_limpeza.remover_duplicados,
         funcoes_limpeza.tratar_valores_faltantes,
         funcoes_limpeza.tratar_valores_fora_de_faixa,
+        funcoes_limpeza._limites_iqr,
     ],
     "frequencias": [
         frequency_service.calcular_frequencia_absoluta,
@@ -329,6 +349,7 @@ METODOLOGIA_FUNCOES: dict[str, list[Callable]] = {
     "gerador_bivariado": [
         gerador_service.gerar_dados_bivariados_correlacionados,
         gerador_service.gerar_dados_bivariados_preservando_correlacao,
+        gerador_service.gerar_dados_bivariados_bootstrap_jitter,
         gerador_service.gerar_dados_bivariados_para_atingir_meta,
     ],
     "detector": [

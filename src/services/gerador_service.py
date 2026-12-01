@@ -82,6 +82,34 @@ def gerar_dados_bivariados_preservando_correlacao(
     )
 
 
+def gerar_dados_bivariados_bootstrap_jitter(
+    x_originais: list[float], y_originais: list[float], n: int, fator_ruido: float = 0.05, semente: int | None = None
+) -> tuple[list[float], list[float]]:
+    """Gera `n` pares reamostrando (bootstrap) os PARES originais — sorteia o mesmo
+    índice de linha para X e Y (nunca os dois separadamente), preservando a relação
+    real entre as duas variáveis sem presumir nenhuma forma paramétrica (ao contrário
+    de gerar_dados_bivariados_preservando_correlacao, que assume Normal conjunta) — e
+    soma um pequeno ruído gaussiano independente a cada dimensão."""
+    rng = np.random.default_rng(semente)
+    indices = rng.integers(0, len(x_originais), size=n)
+
+    x_array = np.asarray(x_originais, dtype=float)
+    y_array = np.asarray(y_originais, dtype=float)
+
+    media_x = calcular_media(x_originais)
+    desvio_x = calcular_desvio_da_variancia(calcular_variancia(x_originais, media_x))
+    media_y = calcular_media(y_originais)
+    desvio_y = calcular_desvio_da_variancia(calcular_variancia(y_originais, media_y))
+
+    ruido_x = rng.normal(0, fator_ruido * desvio_x, size=n)
+    ruido_y = rng.normal(0, fator_ruido * desvio_y, size=n)
+
+    x_gerado = x_array[indices] + ruido_x
+    y_gerado = y_array[indices] + ruido_y
+
+    return x_gerado.tolist(), y_gerado.tolist()
+
+
 LIMIAR_DISTORCAO_DESVIOS = 3
 
 

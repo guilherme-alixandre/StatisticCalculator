@@ -138,7 +138,7 @@ def test_merge_bivariado_com_colunas_existentes_estende_dados_numericos_e_data_f
     tamanho_df_original = len(presenter.data_frame)
 
     presenter.gerar_dados_bivariado(
-        "idade", "renda", "5", "Preservar correlação original", PARAMETROS_BIVARIADO_PADRAO
+        "idade", "renda", "5", "Preservar correlação original (paramétrico)", PARAMETROS_BIVARIADO_PADRAO
     )
 
     assert len(presenter.dados_numericos["idade"]) == tamanho_original + 5
@@ -183,7 +183,7 @@ def test_remover_dados_gerados_bivariado_restaura_estado(presenter):
     tamanho_df_original = len(presenter.data_frame)
 
     presenter.gerar_dados_bivariado(
-        "idade", "renda", "5", "Preservar correlação original", PARAMETROS_BIVARIADO_PADRAO
+        "idade", "renda", "5", "Preservar correlação original (paramétrico)", PARAMETROS_BIVARIADO_PADRAO
     )
     presenter.remover_dados_gerados_bivariado()
 
@@ -196,7 +196,7 @@ def test_consultar_correlacao_apos_merge_bivariado_inclui_pontos_gerados(present
     tamanho_original = len(presenter.dados_numericos["idade"])
 
     presenter.gerar_dados_bivariado(
-        "idade", "renda", "5", "Preservar correlação original", PARAMETROS_BIVARIADO_PADRAO
+        "idade", "renda", "5", "Preservar correlação original (paramétrico)", PARAMETROS_BIVARIADO_PADRAO
     )
     presenter.consultar_correlacao("idade", "renda")
 
@@ -244,10 +244,146 @@ def test_montar_secao_bases_bivariado_mostra_base_modificada_com_mais_linhas(pre
     tamanho_original = len(presenter.data_frame)
 
     presenter.gerar_dados_bivariado(
-        "idade", "renda", "5", "Preservar correlação original", PARAMETROS_BIVARIADO_PADRAO
+        "idade", "renda", "5", "Preservar correlação original (paramétrico)", PARAMETROS_BIVARIADO_PADRAO
     )
     secao = presenter.montar_secao_bases()
 
     assert "Base com dados gerados" in secao
     assert f'5 par(es) adicionado(s) a "idade"/"renda"' in secao
     assert f"{tamanho_original + 5} linha(s)" in secao
+
+
+CATEGORIAS_SATISFACAO = ["Baixa", "Média", "Alta"]
+
+
+@pytest.fixture
+def presenter_ordinal_texto(tmp_path, monkeypatch):
+    monkeypatch.setattr(main_presenter_module, "PASTA_GRAFICOS_PADRAO", tmp_path)
+
+    mock_view = Mock()
+    pres = MainPresenter(view=mock_view, service=statistic_service)
+
+    pres.data_frame = pd.DataFrame({
+        "satisfacao": [
+            "Baixa", "Média", "Alta", "Baixa", "Baixa",
+            "Média", "Alta", "Baixa", "Média", "Baixa", "Baixa",
+        ],
+        "idade": [20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30],
+    })
+    pres.relatorio_limpeza = {
+        "duplicados_removidos": 0,
+        "valores_faltantes_tratados": 0,
+        "outliers_ajustados": 0,
+    }
+
+    pres.processar_dados_ordinais(["satisfacao"], {"satisfacao": CATEGORIAS_SATISFACAO})
+    pres.view.reset_mock()
+    return pres
+
+
+def test_colunas_geradoras_univariado_inclui_ordinal_textual(presenter_ordinal_texto):
+    todas, somente_bootstrap = presenter_ordinal_texto._colunas_geradoras_univariado()
+
+    assert "satisfacao" in todas
+    assert "satisfacao" in somente_bootstrap
+    assert "idade" in todas
+    assert "idade" not in somente_bootstrap
+
+
+def test_gerar_univariado_textual_bootstrap_gera_categorias_validas(presenter_ordinal_texto):
+    tamanho_original = len(presenter_ordinal_texto.valores_ordinais_texto["satisfacao"])
+
+    presenter_ordinal_texto.gerar_dados_univariado("satisfacao", "20", "Preservar estatísticas (bootstrap+ruído)")
+
+    valores = presenter_ordinal_texto.valores_ordinais_texto["satisfacao"]
+    assert len(valores) == tamanho_original + 20
+    assert set(presenter_ordinal_texto.dados_gerados_univariado) <= set(CATEGORIAS_SATISFACAO)
+    presenter_ordinal_texto.view.habilitar_remover_gerado_univariado.assert_called_once()
+
+    texto = presenter_ordinal_texto.view.exibir_resultado_gerador_univariado.call_args[0][0]
+    assert "Mediana" in texto
+    assert "Moda" in texto
+
+
+def test_gerar_univariado_textual_modo_parametrico_retorna_erro(presenter_ordinal_texto):
+    tamanho_original = len(presenter_ordinal_texto.valores_ordinais_texto["satisfacao"])
+
+    presenter_ordinal_texto.gerar_dados_univariado("satisfacao", "10", "Preservar estatísticas (paramétrico)")
+
+    texto = presenter_ordinal_texto.view.exibir_resultado_gerador_univariado.call_args[0][0]
+    assert texto.startswith("Erro")
+    assert len(presenter_ordinal_texto.valores_ordinais_texto["satisfacao"]) == tamanho_original
+
+
+def test_remover_dados_gerados_univariado_textual_restaura_original(presenter_ordinal_texto):
+    tamanho_original = len(presenter_ordinal_texto.valores_ordinais_texto["satisfacao"])
+
+    presenter_ordinal_texto.gerar_dados_univariado("satisfacao", "15", "Preservar estatísticas (bootstrap+ruído)")
+    presenter_ordinal_texto.remover_dados_gerados_univariado()
+
+    assert len(presenter_ordinal_texto.valores_ordinais_texto["satisfacao"]) == tamanho_original
+    assert presenter_ordinal_texto.dados_gerados_univariado == []
+
+
+def test_gerar_bivariado_bootstrap_numerico_estende_dados_e_preserva_relacao(presenter):
+    tamanho_original = len(presenter.dados_numericos["idade"])
+
+    presenter.gerar_dados_bivariado(
+        "idade", "renda", "5", "Preservar correlação original (bootstrap+ruído)", PARAMETROS_BIVARIADO_PADRAO
+    )
+
+    assert len(presenter.dados_numericos["idade"]) == tamanho_original + 5
+    assert len(presenter.dados_numericos["renda"]) == tamanho_original + 5
+    assert len(presenter.data_frame) == len(presenter.data_frame_original) + 5
+
+    texto = presenter.view.exibir_resultado_gerador_bivariado.call_args[0][0]
+    assert not texto.startswith("Erro")
+
+
+def test_colunas_geradoras_bivariado_inclui_ordinal_textual(presenter_ordinal_texto):
+    todas, somente_bootstrap = presenter_ordinal_texto._colunas_geradoras_bivariado()
+
+    assert "satisfacao" in todas and "satisfacao" in somente_bootstrap
+    assert "idade" in todas and "idade" not in somente_bootstrap
+
+
+def test_gerar_bivariado_textual_modo_parametrico_retorna_erro(presenter_ordinal_texto):
+    presenter_ordinal_texto.gerar_dados_bivariado(
+        "satisfacao", "idade", "10", "Preservar correlação original (paramétrico)", PARAMETROS_BIVARIADO_PADRAO
+    )
+
+    texto = presenter_ordinal_texto.view.exibir_resultado_gerador_bivariado.call_args[0][0]
+    assert texto.startswith("Erro")
+
+
+def test_gerar_bivariado_textual_bootstrap_gera_pares_validos(presenter_ordinal_texto):
+    tamanho_original_satisfacao = len(presenter_ordinal_texto.valores_ordinais_texto["satisfacao"])
+    tamanho_original_idade = len(presenter_ordinal_texto.dados_numericos["idade"])
+    tamanho_df_original = len(presenter_ordinal_texto.data_frame)
+
+    presenter_ordinal_texto.gerar_dados_bivariado(
+        "satisfacao", "idade", "12", "Preservar correlação original (bootstrap+ruído)", PARAMETROS_BIVARIADO_PADRAO
+    )
+
+    satisfacao_atual = presenter_ordinal_texto.valores_ordinais_texto["satisfacao"]
+    assert len(satisfacao_atual) == tamanho_original_satisfacao + 12
+    assert set(satisfacao_atual[-12:]) <= set(CATEGORIAS_SATISFACAO)
+    assert len(presenter_ordinal_texto.dados_numericos["idade"]) == tamanho_original_idade + 12
+    assert len(presenter_ordinal_texto.data_frame) == tamanho_df_original + 12
+
+    texto = presenter_ordinal_texto.view.exibir_resultado_gerador_bivariado.call_args[0][0]
+    assert "Correlação obtida" in texto
+    assert "posições codificadas" in texto
+
+
+def test_remover_dados_gerados_bivariado_textual_restaura_original(presenter_ordinal_texto):
+    tamanho_original = len(presenter_ordinal_texto.valores_ordinais_texto["satisfacao"])
+    tamanho_df_original = len(presenter_ordinal_texto.data_frame)
+
+    presenter_ordinal_texto.gerar_dados_bivariado(
+        "satisfacao", "idade", "8", "Preservar correlação original (bootstrap+ruído)", PARAMETROS_BIVARIADO_PADRAO
+    )
+    presenter_ordinal_texto.remover_dados_gerados_bivariado()
+
+    assert len(presenter_ordinal_texto.valores_ordinais_texto["satisfacao"]) == tamanho_original
+    assert len(presenter_ordinal_texto.data_frame) == tamanho_df_original

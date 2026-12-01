@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 import pandas as pd
 
 from interface.modelo_protocol import CalculadoraProtocol
-from interface.utils.funcoes_limpeza import limpar_dados
+from interface.utils.funcoes_limpeza import MODO_OUTLIERS_LIMITAR, limpar_dados
 from interface.utils.leitor_entrada import ler_arquivo
 from interface.variaveis.separatriz_enum import TipoSeparatriz
 from interface.variaveis.variable_type_service import variable_type
@@ -74,11 +74,16 @@ COLUNAS_PREVIEW_BASE = 8
 # curtose, ajuste de distribuição) só fazem sentido em escala intervalar/razão.
 TIPOS_QUANTITATIVOS = (tipoVariavel.DISCRETA, tipoVariavel.CONTINUA, tipoVariavel.BINARIA)
 
+# Linha divisória exibida entre o bloco de cada coluna no painel "Resultado", para
+# deixar claro onde uma coluna termina e a próxima começa.
+SEPARADOR_COLUNAS = "\n\n" + "=" * 70 + "\n\n"
+
 MODO_UNIVARIADO_PARAMETRICO = "Preservar estatísticas (paramétrico)"
 MODO_UNIVARIADO_BOOTSTRAP = "Preservar estatísticas (bootstrap+ruído)"
 MODO_UNIVARIADO_NOVOS_PARAMETROS = "Novos parâmetros"
 
-MODO_BIVARIADO_PRESERVAR = "Preservar correlação original"
+MODO_BIVARIADO_PRESERVAR = "Preservar correlação original (paramétrico)"
+MODO_BIVARIADO_BOOTSTRAP = "Preservar correlação original (bootstrap+ruído)"
 MODO_BIVARIADO_NOVOS_PARAMETROS = "Novos parâmetros"
 
 
@@ -105,17 +110,26 @@ class MainPresenter:
     colunas_afetadas_gerador_bivariado: tuple[str, str] | None = field(default=None, init=False)
     ordens_categorias_ordinais: dict[str, list[str]] = field(default_factory=dict, init=False)
     nome_arquivo_atual: str | None = field(default=None, init=False)
+    # Colunas ordinais QUALITATIVAS (texto, não numéricas) com ordem de categorias
+    # conhecida — separadas de dados_numericos porque não são números, mas ainda assim
+    # o gerador univariado consegue gerar valores sintéticos para elas (ver
+    # _gerar_univariado_textual): só o modo bootstrap+ruído, reamostrando as posições
+    # codificadas pela ordem informada e traduzindo de volta para a palavra.
+    valores_ordinais_texto: dict[str, list[str]] = field(default_factory=dict, init=False)
+    valores_ordinais_texto_originais: dict | None = field(default=None, init=False)
 
 
-    def processar_entrada_arquivo(self, caminho_arquivo: str):
+    def processar_entrada_arquivo(self, caminho_arquivo: str, modo_outliers: str = MODO_OUTLIERS_LIMITAR):
         """Lê e limpa o arquivo selecionado pelo usuário e, se tudo der certo, manda a
-        View abrir o fluxo de perguntas (colunas ordinais) antes de calcular qualquer coisa."""
+        View abrir o fluxo de perguntas (colunas ordinais) antes de calcular qualquer coisa.
+        `modo_outliers` ("limitar" ou "remover") vem da escolha do usuário na aba "Entrada
+        por Arquivo" e decide como a limpeza trata valores fora da faixa do IQR."""
         try:
             if not caminho_arquivo or not isinstance(caminho_arquivo, str):
                 raise ValueError("Caminho de arquivo inválido")
 
             data_frame = ler_arquivo(caminho_arquivo)
-            self.data_frame, self.relatorio_limpeza = limpar_dados(data_frame)
+            self.data_frame, self.relatorio_limpeza = limpar_dados(data_frame, modo_outliers)
             self.nome_arquivo_atual = os.path.basename(caminho_arquivo)
 
             self.view.iniciar_perguntas()
@@ -152,23 +166,32 @@ class MainPresenter:
                 for coluna in self.classificacao_colunas
                 if pd.api.types.is_numeric_dtype(self.data_frame[coluna])
             }
+            self.valores_ordinais_texto = {
+                coluna: self.data_frame[coluna].dropna().tolist()
+                for coluna in self.ordens_categorias_ordinais
+                if coluna not in self.dados_numericos
+            }
 
             # Novo dataset processado: o backup original é (re)definido e qualquer
             # mescla de dados gerados de uma sessão anterior é descartada.
             self.dados_numericos_originais = copy.deepcopy(self.dados_numericos)
+            self.valores_ordinais_texto_originais = copy.deepcopy(self.valores_ordinais_texto)
             self.data_frame_original = self.data_frame.copy(deep=True)
             self.dados_gerados_univariado = []
             self.dados_gerados_bivariado = tuple()
             self.coluna_afetada_gerador_univariado = None
             self.colunas_afetadas_gerador_bivariado = None
 
+            colunas_univariado, colunas_univariado_somente_bootstrap = self._colunas_geradoras_univariado()
+            colunas_bivariado, colunas_bivariado_somente_bootstrap = self._colunas_geradoras_bivariado()
+
             self.view.habilitar_consulta_regiao(list(self.dados_numericos.keys()))
             self.view.habilitar_correlacao(
                 list(self.dados_numericos.keys()) if len(self.dados_numericos) >= 2 else []
             )
-            self.view.habilitar_gerador_univariado(list(self.dados_numericos.keys()))
+            self.view.habilitar_gerador_univariado(colunas_univariado, colunas_univariado_somente_bootstrap)
             self.view.habilitar_gerador_bivariado(
-                list(self.dados_numericos.keys()) if len(self.dados_numericos) >= 2 else []
+                colunas_bivariado if len(colunas_bivariado) >= 2 else [], colunas_bivariado_somente_bootstrap
             )
             self.view.habilitar_detector(list(self.dados_numericos.keys()))
 
@@ -268,6 +291,16 @@ class MainPresenter:
             self.view.exibir_resultado_previsao("Erro: valor inválido para previsão")
 
 
+    def _colunas_geradoras_univariado(self) -> tuple[list[str], list[str]]:
+        """Colunas elegíveis para o gerador univariado: as numéricas de sempre, mais as
+        ordinais QUALITATIVAS (texto) com ordem de categorias conhecida — essas últimas
+        só aceitam o modo bootstrap+ruído (ver _gerar_univariado_textual), então também
+        devolve essa sublista separada para a View restringir o combo de modo."""
+        colunas_texto = list(self.valores_ordinais_texto.keys())
+        todas = list(self.dados_numericos.keys()) + colunas_texto
+        return todas, colunas_texto
+
+
     def gerar_dados_univariado(
         self,
         coluna_origem: str | None,
@@ -278,11 +311,16 @@ class MainPresenter:
     ):
         """Aba "Geradores" (univariado): gera `n` valores sintéticos para `coluna_origem`
         no modo escolhido (paramétrico, bootstrap+ruído, ou mirando uma nova média/desvio
-        para a coluna combinada) e, se aceito, mescla os dados gerados na coluna."""
+        para a coluna combinada) e, se aceito, mescla os dados gerados na coluna. Se
+        `coluna_origem` for ordinal textual, delega para _gerar_univariado_textual."""
         try:
             n = int(n_texto)
             if not 1 <= n <= LIMITE_N_GERADOR:
                 raise ValueError("N fora do intervalo permitido")
+
+            if coluna_origem in self.valores_ordinais_texto:
+                self._gerar_univariado_textual(coluna_origem, n, modo_texto)
+                return
 
             if coluna_origem not in self.dados_numericos:
                 raise ValueError("Selecione uma coluna de origem válida")
@@ -338,6 +376,69 @@ class MainPresenter:
             self.view.exibir_resultado_gerador_univariado("Erro: parâmetros inválidos para geração")
 
 
+    def _gerar_univariado_textual(self, coluna_origem: str, n: int, modo_texto: str):
+        """Gera `n` categorias sintéticas para uma coluna ordinal QUALITATIVA (texto, com
+        ordem de categorias conhecida — ver ordens_categorias_ordinais): codifica os
+        valores atuais pela ordem informada (0, 1, 2...), reamostra essas posições via
+        bootstrap+ruído, arredonda cada uma para o nível válido mais próximo e traduz de
+        volta para a palavra correspondente. Só o modo bootstrap faz sentido aqui — os
+        modos paramétrico/novos-parâmetros pressupõem uma escala contínua, que uma
+        categoria ordinal não tem (daí a Normal arredondada não reproduzir bem as
+        proporções reais de cada categoria, ao contrário da reamostragem)."""
+        if modo_texto != MODO_UNIVARIADO_BOOTSTRAP:
+            raise ValueError(
+                'colunas ordinais qualitativas só podem ser geradas no modo '
+                '"Preservar estatísticas (bootstrap+ruído)"'
+            )
+
+        ordem = self.ordens_categorias_ordinais[coluna_origem]
+        valores_atuais = self.valores_ordinais_texto[coluna_origem]
+        codigos = self._codificar_por_ordem(valores_atuais, ordem)
+        if codigos is None:
+            raise ValueError("a ordem de categorias informada não corresponde aos valores desta coluna")
+
+        codigos_gerados = gerador_service.gerar_dados_bootstrap_jitter(codigos, n)
+        limite_superior = len(ordem) - 1
+        palavras_geradas = self._decodificar_por_ordem(codigos_gerados, ordem)
+
+        self._desfazer_merge_univariado()
+        self.valores_ordinais_texto[coluna_origem] = valores_atuais + palavras_geradas
+        self.coluna_afetada_gerador_univariado = coluna_origem
+        self.dados_gerados_univariado = palavras_geradas
+
+        self._atualizar_combos_apos_merge()
+        self.view.habilitar_remover_gerado_univariado()
+        self.analises_realizadas.add("gerador_univariado")
+
+        mediana_codigo = calcular_mediana(codigos_gerados)
+        indice_mediana = min(max(round(mediana_codigo), 0), limite_superior)
+        modas = calcular_moda(palavras_geradas)
+
+        texto = (
+            f'Dados gerados: n={n} (adicionados à coluna "{coluna_origem}", ordinal qualitativa)\n'
+            f"Mediana: {ordem[indice_mediana]} (posição {mediana_codigo:.2f})\n"
+            f"Moda: [{', '.join(str(m) for m in modas)}]"
+        )
+        self.view.exibir_resultado_gerador_univariado(texto, METODOLOGIA_TEXTOS["gerador_univariado"])
+
+        fig = grafico_service.gerar_grafico_coluna(
+            pd.Series(palavras_geradas), tipoVariavel.ORDINAL, "Dados Gerados (Univariado)", ordem
+        )
+        caminho = grafico_service.salvar_grafico(fig, PASTA_GRAFICOS_PADRAO, "gerado_univariado")
+        self.analises_realizadas.add("graficos")
+        self.view.exibir_graficos_gerados({"Dados Gerados (Univariado)": caminho})
+
+
+    def _colunas_geradoras_bivariado(self) -> tuple[list[str], list[str]]:
+        """Colunas elegíveis para o gerador bivariado: as numéricas de sempre, mais as
+        ordinais QUALITATIVAS (texto) com ordem conhecida — essas últimas só aceitam o
+        modo bootstrap+ruído quando emparelhadas (ver gerar_dados_bivariado), já que os
+        modos paramétrico/novos-parâmetros pressupõem uma escala contínua."""
+        colunas_texto = list(self.valores_ordinais_texto.keys())
+        todas = list(self.dados_numericos.keys()) + colunas_texto
+        return todas, colunas_texto
+
+
     def gerar_dados_bivariado(
         self,
         coluna_x: str | None,
@@ -347,24 +448,45 @@ class MainPresenter:
         parametros: dict,
     ):
         """Aba "Geradores" (bivariado): gera `n` pares sintéticos para `coluna_x`/`coluna_y`,
-        preservando a correlação original ou mirando novos parâmetros (médias, desvios e
-        correlação-alvo) para as colunas combinadas, e mescla os pares gerados no DataFrame."""
+        preservando a correlação original (de forma paramétrica ou por reamostragem conjunta
+        dos pares — bootstrap+ruído) ou mirando novos parâmetros, e mescla os pares gerados
+        no DataFrame. Se X ou Y for ordinal qualitativa (texto), só o bootstrap é aceito: os
+        valores são codificados pela ordem informada antes de gerar, e traduzidos de volta
+        para a categoria correspondente depois."""
         try:
             n = int(n_texto)
             if not 1 <= n <= LIMITE_N_GERADOR:
                 raise ValueError("N fora do intervalo permitido")
 
-            if coluna_x not in self.dados_numericos or coluna_y not in self.dados_numericos:
+            colunas_validas = set(self.dados_numericos) | set(self.valores_ordinais_texto)
+            if coluna_x not in colunas_validas or coluna_y not in colunas_validas:
                 raise ValueError("Selecione colunas válidas")
             if coluna_x == coluna_y:
                 raise ValueError("Escolha duas colunas diferentes")
 
+            ordem_x = self.ordens_categorias_ordinais.get(coluna_x) if coluna_x in self.valores_ordinais_texto else None
+            ordem_y = self.ordens_categorias_ordinais.get(coluna_y) if coluna_y in self.valores_ordinais_texto else None
+
+            if (ordem_x or ordem_y) and modo_texto != MODO_BIVARIADO_BOOTSTRAP:
+                raise ValueError(
+                    'quando X ou Y é uma coluna ordinal qualitativa, só o modo "Preservar '
+                    'correlação original (bootstrap+ruído)" está disponível'
+                )
+
             subconjunto = self.data_frame[[coluna_x, coluna_y]].dropna()
-            x_originais = subconjunto[coluna_x].tolist()
-            y_originais = subconjunto[coluna_y].tolist()
+            x_brutos = subconjunto[coluna_x].tolist()
+            y_brutos = subconjunto[coluna_y].tolist()
+
+            x_originais = self._codificar_por_ordem(x_brutos, ordem_x) if ordem_x else x_brutos
+            y_originais = self._codificar_por_ordem(y_brutos, ordem_y) if ordem_y else y_brutos
+            if x_originais is None or y_originais is None:
+                raise ValueError("a ordem de categorias informada não corresponde aos valores desta coluna")
+
             muito_distorcido = False
 
-            if modo_texto == MODO_BIVARIADO_PRESERVAR:
+            if modo_texto == MODO_BIVARIADO_BOOTSTRAP:
+                x, y = gerador_service.gerar_dados_bivariados_bootstrap_jitter(x_originais, y_originais, n)
+            elif modo_texto == MODO_BIVARIADO_PRESERVAR:
                 x, y = gerador_service.gerar_dados_bivariados_preservando_correlacao(
                     x_originais, y_originais, n
                 )
@@ -389,21 +511,34 @@ class MainPresenter:
                 self.view.exibir_resultado_gerador_bivariado("Geração cancelada pelo usuário.")
                 return
 
-            self.dados_gerados_bivariado = (x, y)
+            r_obtido = correlacao_service.calcular_correlacao_pearson(x, y)
+
+            fig = grafico_service.gerar_grafico_dispersao(
+                x, y, coluna_x, coluna_y,
+                categorias_x=ordem_x, categorias_y=ordem_y,
+            )
+            caminho = grafico_service.salvar_grafico(fig, PASTA_GRAFICOS_PADRAO, "gerado_bivariado")
+
+            # Decodifica de volta para a categoria (string) só depois de calcular correlação
+            # e gerar o gráfico com as posições — o que de fato é mesclado na base é a palavra.
+            x_para_mesclar = self._decodificar_por_ordem(x, ordem_x) if ordem_x else x
+            y_para_mesclar = self._decodificar_por_ordem(y, ordem_y) if ordem_y else y
+
+            self.dados_gerados_bivariado = (x_para_mesclar, y_para_mesclar)
             self._desfazer_merge_bivariado()
-            self._mesclar_dados_bivariado(coluna_x, coluna_y, x, y)
+            self._mesclar_dados_bivariado(coluna_x, coluna_y, x_para_mesclar, y_para_mesclar)
             self._atualizar_combos_apos_merge()
             self.view.habilitar_remover_gerado_bivariado()
             self.analises_realizadas.add("gerador_bivariado")
-            r_obtido = correlacao_service.calcular_correlacao_pearson(x, y)
-
-            texto = f'n={n} (adicionados às colunas "{coluna_x}"/"{coluna_y}")\nCorrelação obtida: {r_obtido:.4f}'
-            self.view.exibir_resultado_gerador_bivariado(texto, METODOLOGIA_TEXTOS["gerador_bivariado"])
-
-            fig = grafico_service.gerar_grafico_dispersao(x, y, coluna_x, coluna_y)
-            caminho = grafico_service.salvar_grafico(fig, PASTA_GRAFICOS_PADRAO, "gerado_bivariado")
             self.analises_realizadas.add("graficos")
             self.view.exibir_graficos_gerados({"Dados Gerados (Bivariado)": caminho})
+
+            aviso_ordinal = " (correlação calculada sobre as posições codificadas)" if (ordem_x or ordem_y) else ""
+            texto = (
+                f'n={n} (adicionados às colunas "{coluna_x}"/"{coluna_y}")\n'
+                f"Correlação obtida: {r_obtido:.4f}{aviso_ordinal}"
+            )
+            self.view.exibir_resultado_gerador_bivariado(texto, METODOLOGIA_TEXTOS["gerador_bivariado"])
 
         except ValueError as exc:
             self.view.exibir_resultado_gerador_bivariado(f"Erro: {exc}")
@@ -421,25 +556,34 @@ class MainPresenter:
 
 
     def _desfazer_merge_univariado(self):
-        # Restaura dados_numericos da coluna afetada a partir do backup original — chamado
-        # antes de uma nova geração (para não acumular gerações antigas) e ao remover dados.
-        if self.coluna_afetada_gerador_univariado is None or self.dados_numericos_originais is None:
+        # Restaura a coluna afetada a partir do backup original — chamado antes de uma
+        # nova geração (para não acumular gerações antigas) e ao remover dados. A coluna
+        # pode ter sido numérica (dados_numericos) ou ordinal qualitativa/texto
+        # (valores_ordinais_texto, ver _gerar_univariado_textual) — nunca as duas.
+        coluna = self.coluna_afetada_gerador_univariado
+        if coluna is None:
             return
 
-        coluna = self.coluna_afetada_gerador_univariado
-        self.dados_numericos[coluna] = list(self.dados_numericos_originais[coluna])
+        if self.dados_numericos_originais is not None and coluna in self.dados_numericos_originais:
+            self.dados_numericos[coluna] = list(self.dados_numericos_originais[coluna])
+        elif self.valores_ordinais_texto_originais is not None and coluna in self.valores_ordinais_texto_originais:
+            self.valores_ordinais_texto[coluna] = list(self.valores_ordinais_texto_originais[coluna])
+
         self.coluna_afetada_gerador_univariado = None
 
 
-    def _mesclar_dados_bivariado(self, coluna_x: str, coluna_y: str, x: list[float], y: list[float]):
-        # Soma os pares gerados a dados_numericos de ambas as colunas e também a self.data_frame.
-        self.dados_numericos[coluna_x] = list(self.dados_numericos[coluna_x]) + list(x)
-        self.dados_numericos[coluna_y] = list(self.dados_numericos[coluna_y]) + list(y)
+    def _mesclar_dados_bivariado(self, coluna_x: str, coluna_y: str, x: list, y: list):
+        # Soma os pares gerados ao dicionário certo de cada coluna (numérica ou ordinal
+        # qualitativa/texto — nunca os dois) e também a self.data_frame.
+        for coluna, valores in ((coluna_x, x), (coluna_y, y)):
+            if coluna in self.dados_numericos:
+                self.dados_numericos[coluna] = list(self.dados_numericos[coluna]) + list(valores)
+            elif coluna in self.valores_ordinais_texto:
+                self.valores_ordinais_texto[coluna] = list(self.valores_ordinais_texto[coluna]) + list(valores)
 
-        # O bivariado precisa afetar `data_frame` (além de `dados_numericos`) porque
-        # consultar_correlacao/detectar_coluna usam data_frame[[x, y]].dropna() para
-        # obter pares sincronizados — o univariado nunca lê data_frame, por isso não
-        # precisa desse passo.
+        # O bivariado precisa afetar `data_frame` (além de dados_numericos/valores_ordinais_texto)
+        # porque consultar_correlacao/detectar_coluna usam data_frame[[x, y]].dropna() para obter
+        # pares sincronizados — o univariado nunca lê data_frame, por isso não precisa desse passo.
         linhas_novas = pd.DataFrame({coluna_x: x, coluna_y: y})
         self.data_frame = pd.concat([self.data_frame, linhas_novas], ignore_index=True)
 
@@ -447,15 +591,20 @@ class MainPresenter:
 
 
     def _desfazer_merge_bivariado(self):
-        # Restaura dados_numericos e data_frame das colunas afetadas a partir dos backups
-        # originais — mesmo papel de _desfazer_merge_univariado, mas para o par X/Y.
-        if self.colunas_afetadas_gerador_bivariado is None or self.dados_numericos_originais is None:
+        # Restaura dados_numericos/valores_ordinais_texto e data_frame das colunas afetadas
+        # a partir dos backups originais — mesmo papel de _desfazer_merge_univariado, mas
+        # para o par X/Y (que pode misturar uma coluna numérica com uma ordinal textual).
+        if self.colunas_afetadas_gerador_bivariado is None:
             return
 
-        coluna_x, coluna_y = self.colunas_afetadas_gerador_bivariado
-        self.dados_numericos[coluna_x] = list(self.dados_numericos_originais[coluna_x])
-        self.dados_numericos[coluna_y] = list(self.dados_numericos_originais[coluna_y])
-        self.data_frame = self.data_frame_original.copy(deep=True)
+        for coluna in self.colunas_afetadas_gerador_bivariado:
+            if self.dados_numericos_originais is not None and coluna in self.dados_numericos_originais:
+                self.dados_numericos[coluna] = list(self.dados_numericos_originais[coluna])
+            elif self.valores_ordinais_texto_originais is not None and coluna in self.valores_ordinais_texto_originais:
+                self.valores_ordinais_texto[coluna] = list(self.valores_ordinais_texto_originais[coluna])
+
+        if self.data_frame_original is not None:
+            self.data_frame = self.data_frame_original.copy(deep=True)
 
         self.colunas_afetadas_gerador_bivariado = None
 
@@ -464,10 +613,15 @@ class MainPresenter:
         # Reenvia a lista atual de colunas numéricas para a View, para os combos de
         # todas as abas refletirem o tamanho novo das colunas após gerar/remover dados.
         colunas = list(self.dados_numericos.keys())
+        colunas_univariado, colunas_univariado_somente_bootstrap = self._colunas_geradoras_univariado()
+        colunas_bivariado, colunas_bivariado_somente_bootstrap = self._colunas_geradoras_bivariado()
+
         self.view.habilitar_consulta_regiao(colunas)
         self.view.habilitar_correlacao(colunas if len(colunas) >= 2 else [])
-        self.view.habilitar_gerador_univariado(colunas)
-        self.view.habilitar_gerador_bivariado(colunas if len(colunas) >= 2 else [])
+        self.view.habilitar_gerador_univariado(colunas_univariado, colunas_univariado_somente_bootstrap)
+        self.view.habilitar_gerador_bivariado(
+            colunas_bivariado if len(colunas_bivariado) >= 2 else [], colunas_bivariado_somente_bootstrap
+        )
         self.view.habilitar_detector(colunas)
 
 
@@ -658,7 +812,9 @@ class MainPresenter:
         amostra = valores[:LINHAS_PREVIEW_BASE]
 
         aviso = f" (exibindo {len(amostra)} de {len(valores)})" if len(valores) > len(amostra) else ""
-        tabela = "\n".join(f"{valor:.4f}" for valor in amostra)
+        # Numéricos (gerador numérico) viram "12.3400"; palavras (gerador ordinal
+        # qualitativo — ver _gerar_univariado_textual) ficam como estão.
+        tabela = "\n".join(f"{valor:.4f}" if isinstance(valor, (int, float)) else str(valor) for valor in amostra)
 
         return (
             f'Valores sintéticos gerados para "{coluna}"{aviso} — o gerador univariado só '
@@ -716,19 +872,21 @@ class MainPresenter:
 
     def _montar_resultado(self, classificacao_colunas: dict) -> str:
         """Monta o texto exibido no painel "Resultado" logo após processar o arquivo:
-        um bloco por coluna, o relatório da limpeza automática e as fórmulas/lógica
-        dos cálculos usados nesta passada (consultado por `_formatar_bloco_formulas_usadas`)."""
+        um bloco por coluna (separados por uma linha divisória, ver SEPARADOR_COLUNAS),
+        o relatório da limpeza automática e as fórmulas/lógica dos cálculos usados nesta
+        passada (consultado por `_formatar_bloco_formulas_usadas`)."""
         self._topicos_formula_atual = set()
-        linhas_resultado = []
+        blocos_colunas = []
 
         for coluna, tipo in classificacao_colunas.items():
             bloco = self._montar_bloco_coluna(coluna, tipo)
             if bloco:
-                linhas_resultado.append(bloco)
+                blocos_colunas.append(bloco)
 
-        if not linhas_resultado:
+        if not blocos_colunas:
             return "Nenhuma coluna numérica encontrada no arquivo"
 
+        linhas_resultado = [SEPARADOR_COLUNAS.join(blocos_colunas)]
         linhas_resultado.append(self._montar_bloco_relatorio_limpeza())
 
         formulas = self._formatar_bloco_formulas_usadas()
@@ -905,6 +1063,16 @@ class MainPresenter:
 
 
     @staticmethod
+    def _decodificar_por_ordem(codigos: list[float], ordem: list[str]) -> list[str]:
+        """Inverso de _codificar_por_ordem: arredonda cada posição codificada (pode ter
+        vindo de uma geração com ruído) para o nível válido mais próximo e traduz de
+        volta para a categoria correspondente — usado pelos geradores uni/bivariado
+        quando a coluna de origem é ordinal qualitativa (texto)."""
+        limite_superior = len(ordem) - 1
+        return [ordem[min(max(round(codigo), 0), limite_superior)] for codigo in codigos]
+
+
+    @staticmethod
     def _formatar_bloco_separatrizes(valores: list[float]) -> str:
         """Formata quartis e decis (quando houver dados suficientes) em texto; percentis
         não são listados aqui — ficam disponíveis por consulta na aba "Separatrizes"."""
@@ -963,12 +1131,19 @@ class MainPresenter:
 
     def _montar_bloco_relatorio_limpeza(self) -> str:
         # Resume as contagens produzidas por funcoes_limpeza.limpar_dados (duplicados,
-        # nulos preenchidos, outliers ajustados) para o texto exibido na tela.
+        # nulos preenchidos, outliers ajustados) para o texto exibido na tela. O rótulo
+        # da linha de outliers varia conforme o modo escolhido pelo usuário (ver
+        # funcoes_limpeza.tratar_valores_fora_de_faixa): "limitar" ajusta valores sem
+        # descartar linhas, "remover" descarta a linha inteira.
         relatorio = self.relatorio_limpeza or {}
+        modo_outliers = relatorio.get("modo_outliers", MODO_OUTLIERS_LIMITAR)
+        rotulo_outliers = (
+            "linhas removidas por outliers" if modo_outliers == "remover" else "outliers limitados (clip)"
+        )
 
         return (
             "\n==== RELATÓRIO DA LIMPEZA ====\n"
             f"* duplicados removidos: {relatorio.get('duplicados_removidos', 0)}\n"
             f"* nulos preenchidos: {relatorio.get('valores_faltantes_tratados', 0)}\n"
-            f"* outliers arrumados: {relatorio.get('outliers_ajustados', 0)}"
+            f"* {rotulo_outliers}: {relatorio.get('outliers_ajustados', 0)}"
         )

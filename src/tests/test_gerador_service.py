@@ -2,6 +2,7 @@ import pytest
 
 from services.correlacao_service import calcular_correlacao_pearson
 from services.gerador_service import (
+    gerar_dados_bivariados_bootstrap_jitter,
     gerar_dados_bivariados_correlacionados,
     gerar_dados_bivariados_para_atingir_meta,
     gerar_dados_bivariados_preservando_correlacao,
@@ -63,6 +64,28 @@ def test_gerar_dados_bivariados_preservando_correlacao_aproxima_original():
 
     r_obtido = calcular_correlacao_pearson(x, y)
     assert r_obtido == pytest.approx(1.0, abs=0.05)
+
+
+def test_gerar_dados_bivariados_bootstrap_jitter_preserva_relacao_original():
+    x_originais = list(range(1, 51))
+    y_originais = [2 * xi + 1 for xi in x_originais]
+
+    x, y = gerar_dados_bivariados_bootstrap_jitter(x_originais, y_originais, n=2000, fator_ruido=0.01, semente=3)
+
+    assert len(x) == len(y) == 2000
+    r_obtido = calcular_correlacao_pearson(x, y)
+    assert r_obtido == pytest.approx(1.0, abs=0.05)
+
+
+def test_gerar_dados_bivariados_bootstrap_jitter_usa_mesmo_indice_para_x_e_y():
+    # Pares originais com uma relação não-linear que o Cholesky (Normal conjunta) não
+    # reproduziria — só reamostrar o MESMO índice para X e Y preserva isso exatamente.
+    x_originais = [1.0, 2.0, 3.0, 4.0, 5.0]
+    y_originais = [10.0, 20.0, 30.0, 40.0, 50.0]  # y = 10*x, sempre
+
+    x, y = gerar_dados_bivariados_bootstrap_jitter(x_originais, y_originais, n=500, fator_ruido=0.0, semente=5)
+
+    assert all(yi == pytest.approx(10 * xi) for xi, yi in zip(x, y))
 
 
 def test_gerar_dados_para_atingir_meta_coluna_combinada_atinge_exatamente_a_meta():

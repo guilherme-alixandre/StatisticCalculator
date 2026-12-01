@@ -105,8 +105,14 @@ def gerar_grafico_dispersao(
     coluna_x: str,
     coluna_y: str,
     modelo: RegressaoLinearModel | None = None,
+    categorias_x: list[str] | None = None,
+    categorias_y: list[str] | None = None,
 ):
-    """Nuvem de pontos X×Y; se um modelo de regressão for informado, desenha a reta ajustada."""
+    """Nuvem de pontos X×Y; se um modelo de regressão for informado, desenha a reta ajustada.
+
+    `categorias_x`/`categorias_y`: quando X ou Y é uma coluna ordinal qualitativa (texto),
+    `x`/`y` já vêm como a posição codificada (0, 1, 2...) — essas listas trocam os rótulos
+    do eixo correspondente pelas categorias originais, na ordem certa."""
     fig, ax = plt.subplots(figsize=(7, 4.5))
     _estilizar_eixos(fig, ax)
 
@@ -124,6 +130,13 @@ def gerar_grafico_dispersao(
     ax.set_title(titulo, color=COR_TEXTO, fontsize=12, loc="left", pad=12)
     ax.set_xlabel(coluna_x, color=COR_TEXTO_MUTED)
     ax.set_ylabel(coluna_y, color=COR_TEXTO_MUTED)
+
+    if categorias_x:
+        ax.set_xticks(range(len(categorias_x)))
+        ax.set_xticklabels(categorias_x)
+    if categorias_y:
+        ax.set_yticks(range(len(categorias_y)))
+        ax.set_yticklabels(categorias_y)
 
     fig.tight_layout()
     return fig

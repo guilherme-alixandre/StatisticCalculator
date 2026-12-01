@@ -2,15 +2,22 @@
 # cálculo: remove duplicados, preenche valores faltantes e ajusta outliers.
 import pandas as pd
 
+# Os dois modos de tratamento de outliers que o usuário escolhe na aba "Entrada
+# por Arquivo" (ver MainView._criar_aba_arquivo / MainPresenter.processar_entrada_arquivo).
+MODO_OUTLIERS_LIMITAR = "limitar"
+MODO_OUTLIERS_REMOVER = "remover"
+MODOS_OUTLIERS_VALIDOS = (MODO_OUTLIERS_LIMITAR, MODO_OUTLIERS_REMOVER)
 
-def limpar_dados(data_frame: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
+
+def limpar_dados(data_frame: pd.DataFrame, modo_outliers: str = MODO_OUTLIERS_LIMITAR) -> tuple[pd.DataFrame, dict]:
     """Executa as três etapas de limpeza em sequência e devolve o DataFrame limpo
-    junto com um relatório (contagens de cada ajuste feito)."""
+    junto com um relatório (contagens de cada ajuste feito). `modo_outliers` decide
+    se valores fora de faixa são limitados (clip) ou removidos (linha inteira)."""
     relatorio = {}
 
     df_limpo = remover_duplicados(data_frame, relatorio)
     df_limpo = tratar_valores_faltantes(df_limpo, relatorio)
-    df_limpo = tratar_valores_fora_de_faixa(df_limpo, relatorio)
+    df_limpo = tratar_valores_fora_de_faixa(df_limpo, relatorio, modo_outliers)
 
     return df_limpo, relatorio
 
@@ -46,20 +53,33 @@ def tratar_valores_faltantes(data_frame: pd.DataFrame, relatorio: dict) -> pd.Da
     return df
 
 
-def tratar_valores_fora_de_faixa(data_frame: pd.DataFrame, relatorio: dict) -> pd.DataFrame:
-    """Ajusta (clip) outliers de colunas numéricas para os limites da regra do IQR
-    (Q1-1,5·IQR e Q3+1,5·IQR), em vez de removê-los."""
+def tratar_valores_fora_de_faixa(
+    data_frame: pd.DataFrame, relatorio: dict, modo: str = MODO_OUTLIERS_LIMITAR
+) -> pd.DataFrame:
+    """Trata outliers de colunas numéricas identificados pela regra do IQR
+    (Q1-1,5·IQR e Q3+1,5·IQR). No modo "limitar" (padrão), os valores fora da
+    faixa são ajustados (clip) para o limite mais próximo, sem descartar nenhuma
+    linha. No modo "remover", a linha inteira é descartada caso qualquer uma de
+    suas colunas numéricas tenha um valor fora da faixa."""
+    if modo not in MODOS_OUTLIERS_VALIDOS:
+        raise ValueError(f"Modo de tratamento de outliers inválido: {modo!r}")
+
     df = data_frame.copy()
     colunas_numericas = df.select_dtypes(include="number").columns
+
+    if modo == MODO_OUTLIERS_REMOVER:
+        linhas_fora_da_faixa = pd.Series(False, index=df.index)
+        for coluna in colunas_numericas:
+            limite_inferior, limite_superior = _limites_iqr(df[coluna])
+            linhas_fora_da_faixa |= (df[coluna] < limite_inferior) | (df[coluna] > limite_superior)
+
+        relatorio["outliers_ajustados"] = int(linhas_fora_da_faixa.sum())
+        relatorio["modo_outliers"] = MODO_OUTLIERS_REMOVER
+        return df.loc[~linhas_fora_da_faixa].reset_index(drop=True)
+
     total_ajustados = 0
-
     for coluna in colunas_numericas:
-        q1 = df[coluna].quantile(0.25)
-        q3 = df[coluna].quantile(0.75)
-        iqr = q3 - q1
-
-        limite_inferior = q1 - 1.5 * iqr
-        limite_superior = q3 + 1.5 * iqr
+        limite_inferior, limite_superior = _limites_iqr(df[coluna])
 
         fora_da_faixa = (df[coluna] < limite_inferior) | (df[coluna] > limite_superior)
         total_ajustados += int(fora_da_faixa.sum())
@@ -67,5 +87,14 @@ def tratar_valores_fora_de_faixa(data_frame: pd.DataFrame, relatorio: dict) -> p
         df[coluna] = df[coluna].clip(lower=limite_inferior, upper=limite_superior)
 
     relatorio["outliers_ajustados"] = total_ajustados
+    relatorio["modo_outliers"] = MODO_OUTLIERS_LIMITAR
     return df
+
+
+def _limites_iqr(serie: pd.Series) -> tuple[float, float]:
+    # Regra de Tukey: valores abaixo de Q1-1,5·IQR ou acima de Q3+1,5·IQR são outliers.
+    q1 = serie.quantile(0.25)
+    q3 = serie.quantile(0.75)
+    iqr = q3 - q1
+    return q1 - 1.5 * iqr, q3 + 1.5 * iqr
 
